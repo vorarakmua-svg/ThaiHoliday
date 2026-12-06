@@ -1,13 +1,15 @@
-import type {
-  Holiday,
-  HolidayStatus,
-  HolidayType,
-  SourceId,
-  SourceRecord,
-  SourceResult,
+import {
+  MAX_DAYS_OFF,
+  MIN_DAYS_OFF,
+  type Holiday,
+  type HolidayStatus,
+  type HolidayType,
+  type SourceId,
+  type SourceRecord,
+  type SourceResult,
 } from './schema.js';
 import type { OverrideFile } from './overrides.js';
-import { beYear, ceYear, dayOfWeek, isWeekend, toBuddhistIso } from './rules/dates.js';
+import { ceYear, dayOfWeek, isWeekend, toBuddhistIso } from './rules/dates.js';
 import { resolveName } from './rules/names.js';
 
 /**
@@ -38,6 +40,13 @@ const PRECEDENCE: SourceId[] = [
  * วันหยุดราชการ, so it can confirm a date but never add one.
  */
 const CORROBORATION_ONLY: ReadonlySet<SourceId> = new Set<SourceId>(['google-ics', 'bot-html']);
+
+/**
+ * Google counts วันแรงงาน and its compensatory day as public holidays, though both are
+ * working days for government offices. Suppressing that warning here keeps every refresh
+ * quiet for the same reason src/watch.ts filters it out.
+ */
+const LABOUR_DAY = /แรงงาน/;
 
 function rank(source: SourceId): number {
   const index = PRECEDENCE.indexOf(source);
@@ -145,7 +154,9 @@ export function mergeYear(input: MergeInput): MergeResult {
       }
 
       if (!mayIntroduce) {
-        warnings.push(unreportedDateWarning(record.source, record.date, record.name_th));
+        if (!(record.source === 'google-ics' && LABOUR_DAY.test(record.name_th))) {
+          warnings.push(unreportedDateWarning(record.source, record.date, record.name_th));
+        }
         continue;
       }
 
@@ -180,7 +191,7 @@ export function mergeYear(input: MergeInput): MergeResult {
         name_th: candidate.name_th,
         name_en: candidate.name_en ?? resolved.name_en,
         type,
-        status: candidate.status ?? holidayStatus(type, candidate, input.provisional === true),
+        status: candidate.status ?? holidayStatus(candidate, input.provisional === true),
         is_day_off: candidate.is_day_off,
         substitutes_for: candidate.substitutes_for,
         cabinet_resolution: candidate.cabinet_resolution,
@@ -211,7 +222,6 @@ export function mergeYear(input: MergeInput): MergeResult {
  * substitutions derived from them — is provisional.
  */
 function holidayStatus(
-  _type: HolidayType,
   candidate: Candidate,
   yearIsProvisional: boolean,
 ): HolidayStatus {
@@ -320,9 +330,9 @@ function crossCheck(holidays: Holiday[]): string[] {
   }
 
   const daysOff = holidays.filter((h) => h.is_day_off).length;
-  if (daysOff < 12 || daysOff > 30) {
+  if (daysOff < MIN_DAYS_OFF || daysOff > MAX_DAYS_OFF) {
     warnings.push(
-      `${daysOff} government days off is outside the expected range of 12-30. Verify the sources.`,
+      `${daysOff} government days off is outside the expected range of ${MIN_DAYS_OFF}-${MAX_DAYS_OFF}. Verify the sources.`,
     );
   }
 
@@ -342,5 +352,3 @@ export function buildYear(input: MergeInput, generatedAt: string, frozen: boolea
     warnings: merged.warnings,
   };
 }
-
-export { beYear };

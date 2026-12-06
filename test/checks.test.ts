@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { validateYear } from '../src/validate.js';
 import { loadOverride } from '../src/overrides.js';
 import { diffYear } from '../src/diff.js';
@@ -75,9 +75,23 @@ describe('data validation', () => {
   });
 });
 
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
 describe('override files', () => {
   const write = (yearBe: number, body: string): string => {
-    const root = mkdtempSync(join(tmpdir(), 'overrides-'));
+    const root = makeTempDir('overrides-');
     writeFileSync(join(root, `${yearBe}.yaml`), body, 'utf8');
     return root;
   };
@@ -178,13 +192,25 @@ describe('HTTP retries', () => {
 
 describe('site build', () => {
   it('drops files for years no longer in data/', () => {
-    const dataRoot = mkdtempSync(join(tmpdir(), 'data-'));
-    const outDir = mkdtempSync(join(tmpdir(), 'public-'));
+    const dataRoot = makeTempDir('data-');
+    const outDir = makeTempDir('public-');
     mkdirSync(join(outDir, 'holidays'));
     writeFileSync(join(outDir, 'holidays', '2599.json'), '{}', 'utf8');
     writeYear(year([holiday()]), dataRoot);
 
     buildSite(dataRoot, outDir);
     expect(readdirSync(join(outDir, 'holidays')).sort()).toEqual(['2026.json', '2569.json']);
+  });
+
+  it('strips internal collector warnings from published JSON', () => {
+    const dataRoot = makeTempDir('data-');
+    const outDir = makeTempDir('public-');
+    writeYear(year([holiday()], { warnings: ['Internal review note — do not publish.'] }), dataRoot);
+
+    buildSite(dataRoot, outDir);
+    const published = JSON.parse(readFileSync(join(outDir, 'holidays', '2569.json'), 'utf8'));
+    const index = JSON.parse(readFileSync(join(outDir, 'index.json'), 'utf8'));
+    expect(published.warnings).toBeUndefined();
+    expect(index.years[0].warnings).toBeUndefined();
   });
 });

@@ -26,6 +26,13 @@ function option(args: string[], name: string): string | undefined {
   return args.find((a) => a.startsWith(prefix))?.slice(prefix.length);
 }
 
+function writeGithubOutput(values: Record<string, string | number | boolean>): void {
+  const summaryFile = process.env['GITHUB_OUTPUT'];
+  if (!summaryFile) return;
+  const lines = Object.entries(values).map(([key, value]) => `${key}=${value}`);
+  writeFileSync(summaryFile, `${lines.join('\n')}\n`, { flag: 'a' });
+}
+
 /**
  * Re-collect the years that can still change and report what moved.
  *
@@ -34,11 +41,15 @@ function option(args: string[], name: string): string | undefined {
  */
 async function refresh(args: string[]): Promise<number> {
   const dryRun = flag(args, 'dry-run');
+  const force = flag(args, 'force');
   const thisYear = currentYearBe();
   const years = parseYearList(option(args, 'years'), [thisYear, thisYear + 1]);
 
   const diffs: YearDiff[] = [];
   const warnings = new Map<number, string[]>();
+  // Validate every year before writing any file, so a failure on year N never leaves
+  // years 1..N-1 half-written in the working tree.
+  const pendingWrites: HolidayYear[] = [];
 
   for (const yearBe of years) {
     const existing = readYear(yearBe);
@@ -56,22 +67,30 @@ async function refresh(args: string[]): Promise<number> {
     diffs.push(diff);
     warnings.set(yearBe, collected.warnings);
 
-    if (isEmpty(diff)) {
+    if (isEmpty(diff) && !force) {
       console.error(`  no changes for ${yearBe}`);
       continue;
     }
-    console.error(
-      `  ${diff.added.length} added, ${diff.removed.length} removed, ${diff.changed.length} changed`,
-    );
+    if (isEmpty(diff)) {
+      console.error(`  no holiday changes for ${yearBe} (rewriting metadata due to --force)`);
+    } else {
+      console.error(
+        `  ${diff.added.length} added, ${diff.removed.length} removed, ${diff.changed.length} changed`,
+      );
+    }
 
     // Never write a year CI would reject. Writing it anyway leaves a broken file in the
     // working tree, and on the self-hosted path a pull request that can only fail.
     const { errors } = validateParsed(collected);
     if (errors.length > 0) {
       for (const error of errors) console.error(`  invalid: ${error}`);
-      throw new Error(`พ.ศ. ${yearBe} failed validation after collection; nothing was written for it.`);
+      throw new Error(`พ.ศ. ${yearBe} failed validation after collection; nothing was written.`);
     }
-    if (!dryRun) writeYear(collected);
+    pendingWrites.push(collected);
+  }
+
+  if (!dryRun) {
+    for (const collected of pendingWrites) writeYear(collected);
   }
 
   const changed = diffs.filter((d) => !isEmpty(d));
@@ -81,15 +100,11 @@ async function refresh(args: string[]): Promise<number> {
   if (bodyFile) writeFileSync(bodyFile, `${body}\n`, 'utf8');
   else console.log(body);
 
-  const summaryFile = process.env['GITHUB_OUTPUT'];
-  if (summaryFile) {
-    const cabinet = changed.some((d) => d.cabinetChange);
-    writeFileSync(
-      summaryFile,
-      `changed=${changed.length > 0}\ncabinet_change=${cabinet}\nyears=${changed.map((d) => d.yearBe).join(' ')}\n`,
-      { flag: 'a' },
-    );
-  }
+  writeGithubOutput({
+    changed: changed.length > 0,
+    cabinet_change: changed.some((d) => d.cabinetChange),
+    years: changed.map((d) => d.yearBe).join(' '),
+  });
 
   return 0;
 }
@@ -161,14 +176,11 @@ async function watch(args: string[]): Promise<number> {
     else console.log(report);
   }
 
-  const summaryFile = process.env['GITHUB_OUTPUT'];
-  if (summaryFile) {
-    writeFileSync(
-      summaryFile,
-      `findings=${findings.length > 0}\ncabinet=${findings.some((f) => f.severity === 'cabinet')}\ncount=${findings.length}\n`,
-      { flag: 'a' },
-    );
-  }
+  writeGithubOutput({
+    findings: findings.length > 0,
+    cabinet: findings.some((f) => f.severity === 'cabinet'),
+    count: findings.length,
+  });
 
   if (blind.length > 0) {
     console.error(`The watch could not see everything (${blind.join('; ')}). Failing so it is noticed.`);
@@ -197,9 +209,20 @@ function validate(): number {
   }
 
   let failed = 0;
+  const parsedYears: HolidayYear[] = [];
   for (const yearBe of years) {
-    const raw = JSON.parse(readFileSync(dataPath(yearBe), 'utf8'));
-    const { errors } = validateParsed(raw);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(dataPath(yearBe), 'utf8'));
+    } catch (error) {
+      failed += 1;
+      console.log(`FAIL  ${yearBe}`);
+      console.log(`      Invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+
+    const { year, errors } = validateParsed(raw);
+    if (year) parsedYears.push(year);
     if (errors.length === 0) {
       console.log(`ok    ${yearBe}`);
       continue;
@@ -212,9 +235,9 @@ function validate(): number {
   // Frozen years are what stop the refresh bot rewriting settled history, but freezing is
   // a manual step each January. Say so where CI will show it, without failing the build.
   const current = currentYearBe();
-  for (const yearBe of years) {
-    if (yearBe < current && readYear(yearBe)?.frozen === false) {
-      const message = `พ.ศ. ${yearBe} has ended but is not frozen. Run: npx tsx src/cli.ts freeze --years=${yearBe}`;
+  for (const year of parsedYears) {
+    if (year.year_be < current && year.frozen === false) {
+      const message = `พ.ศ. ${year.year_be} has ended but is not frozen. Run: npx tsx src/cli.ts freeze --years=${year.year_be}`;
       console.log(process.env['GITHUB_ACTIONS'] ? `::warning::${message}` : `note  ${message}`);
     }
   }
@@ -298,7 +321,7 @@ function freeze(args: string[]): number {
 
 const USAGE = `Thai holiday collector
 
-  refresh [--dry-run] [--years=2569,2570] [--body-file=PATH]
+  refresh [--dry-run] [--force] [--years=2569,2570] [--body-file=PATH]
         Re-collect changeable years, write data/, and print a pull request body.
   verify [YEAR_BE]
         Collect one year live and print it. Writes nothing.

@@ -3,7 +3,11 @@ import { z } from 'zod';
 /** Difference between the Buddhist Era and the Common Era. */
 export const BE_OFFSET = 543;
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Plausible bounds on government days off in a year, used by both merge and validate. */
+export const MIN_DAYS_OFF = 12;
+export const MAX_DAYS_OFF = 30;
 
 export const DayOfWeek = z.enum([
   'sunday',

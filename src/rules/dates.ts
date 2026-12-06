@@ -1,4 +1,4 @@
-import { BE_OFFSET, type DayOfWeek } from '../schema.js';
+import { BE_OFFSET, ISO_DATE, type DayOfWeek } from '../schema.js';
 
 const DOW: DayOfWeek[] = [
   'sunday',
@@ -108,7 +108,7 @@ export function addDays(isoDate: string, days: number): string {
 }
 
 export function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (!ISO_DATE.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
   if (m! < 1 || m! > 12 || d! < 1 || d! > 31) return false;
   const dt = new Date(Date.UTC(y!, m! - 1, d!));

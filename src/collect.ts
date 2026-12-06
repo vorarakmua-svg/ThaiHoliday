@@ -3,7 +3,7 @@ import { buildYear } from './merge.js';
 import { loadOverride } from './overrides.js';
 import { fixedHolidays } from './rules/fixed.js';
 import { lunarHolidays } from './rules/lunar.js';
-import { fetchMyhoraHtml, MYHORA_SOURCE } from './sources/myhora-html.js';
+import { fetchMyhoraHtml } from './sources/myhora-html.js';
 import { fetchMyhoraIcs } from './sources/myhora-ics.js';
 import { fetchGoogleIcs } from './sources/google-ics.js';
 import { fetchBotHtml } from './sources/bot-html.js';
@@ -129,5 +129,3 @@ export async function collectYear(
   year.warnings.unshift(...warnings);
   return year;
 }
-
-export { MYHORA_SOURCE };

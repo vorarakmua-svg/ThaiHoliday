@@ -80,7 +80,7 @@ describe('name resolution', () => {
   });
 
   it('strips the zero-width space Google injects', () => {
-    expect(resolveName('​วันรัฐธรรมนูญ').key).toBe('constitution_day');
+    expect(resolveName('\u200Bวันรัฐธรรมนูญ').key).toBe('constitution_day');
   });
 
   it('accepts Google’s misspelling of New Year’s Day', () => {

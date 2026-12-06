@@ -2,10 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import yaml from 'js-yaml';
 import { z } from 'zod';
-import { HolidayStatus, HolidayType } from './schema.js';
+import { HolidayStatus, HolidayType, ISO_DATE } from './schema.js';
 import { ceYear, isValidIsoDate } from './rules/dates.js';
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const OverrideEntry = z.object({
   date: z.string().regex(ISO_DATE),
