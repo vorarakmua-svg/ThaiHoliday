@@ -42,10 +42,12 @@ export function parsePythonHolidays(raw: string, yearBe: number): SourceResult {
 
 /** Run scripts/python_holidays.py. Needs `pip install -r requirements-ci.txt`. */
 export async function loadPythonHolidays(yearBe: number): Promise<SourceResult> {
-  const python = process.env['PYTHON'] ?? 'python3';
+  const python = process.env['PYTHON'] ?? (process.platform === 'win32' ? 'python' : 'python3');
   const { stdout } = await execFileAsync(python, ['scripts/python_holidays.py', String(yearBe)], {
     timeout: 60_000,
     encoding: 'utf8',
+    // On Windows a piped Python stdout defaults to the system code page rather than UTF-8.
+    env: { ...process.env, PYTHONUTF8: '1' },
   });
   return parsePythonHolidays(stdout, yearBe);
 }

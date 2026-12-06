@@ -65,7 +65,10 @@ export function buildSite(dataRoot = DATA_DIR, outDir = PUBLIC_DIR): BuildResult
     if (!year) continue;
     years.push(yearBe);
 
-    const body = `${JSON.stringify(year, null, 2)}\n`;
+    // Internal collector/reviewer warnings belong in data/ and pull requests, not in the
+    // public API payload consumed by applications.
+    const { warnings: _warnings, ...publicYear } = year;
+    const body = `${JSON.stringify(publicYear, null, 2)}\n`;
     for (const name of [`${year.year_be}.json`, `${year.year}.json`]) {
       const path = join(holidaysDir, name);
       writeFileSync(path, body, 'utf8');
@@ -79,7 +82,6 @@ export function buildSite(dataRoot = DATA_DIR, outDir = PUBLIC_DIR): BuildResult
       frozen: year.frozen,
       holidays: year.holidays.length,
       days_off: year.holidays.filter((h) => h.is_day_off).length,
-      warnings: year.warnings.length,
       url: `holidays/${year.year_be}.json`,
       url_ce: `holidays/${year.year}.json`,
     });

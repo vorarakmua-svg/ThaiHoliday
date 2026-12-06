@@ -28,6 +28,8 @@ def main(argv: list[str]) -> int:
         language="th",
     )
     rows = [{"date": day.isoformat(), "name_th": name} for day, name in sorted(calendar.items())]
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     json.dump({"version": holidays.__version__, "holidays": rows}, sys.stdout, ensure_ascii=False)
     print()
     return 0

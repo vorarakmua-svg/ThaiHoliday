@@ -103,6 +103,20 @@ jobs:
             gh issue create --title "$title" --body-file watch-report.md --label "$labels"
           fi
 
-      - name: Report a quiet run
+      - name: Report a quiet run and close resolved issue
         if: steps.watch.outputs.findings != 'true'
-        run: echo "Reachable sources agree with the committed data."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          YEARS: ${{ inputs.years }}
+        run: |
+          set -euo pipefail
+          echo "Reachable sources agree with the committed data."
+          # Only auto-close on a standard watch run — a manual audit of a different year
+          # range should not close an open alert for this year or next.
+          if [ -z "$YEARS" ]; then
+            existing=$(gh issue list --label holiday-watch --state open --limit 1 --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "All reachable sources now agree with the committed data. Closing automatically."
+              echo "Closed resolved issue #$existing"
+            fi
+          fi

@@ -3,8 +3,7 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const USER_AGENT = 'ThaiHoliday/1.0 (+https://github.com/vorarakmua-svg/ThaiHoliday)';
 
 /**
  * MyHora sits behind Cloudflare, which fingerprints the HTTP client rather than the

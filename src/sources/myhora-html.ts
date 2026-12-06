@@ -93,6 +93,23 @@ function extractDates(segment: string): string[] {
   return out;
 }
 
+/**
+ * A resolution's own date sits immediately after the "มติ ครม." marker (optionally
+ * preceded by "วันที่" or "เมื่อวันที่"). Anchoring here avoids mistaking a granted
+ * holiday date for the meeting date when a note omits when the cabinet met.
+ */
+const RESOLUTION_DATE = new RegExp(`^มติ\\s*ครม\\.?\\s*(?:(?:เมื่อ)?วันที่\\s*)?${THAI_DATE_SOURCE}`);
+
+function extractResolutionDate(clause: string): string | null {
+  const match = RESOLUTION_DATE.exec(clause);
+  if (!match) return null;
+  const month = monthFromThaiAbbr(match[2]!);
+  const be = expandBuddhistYear(match[3]!);
+  if (month === null || !Number.isFinite(be)) return null;
+  const isoDate = iso(ceYear(be), month, Number(match[1]));
+  return isValidIsoDate(isoDate) ? isoDate : null;
+}
+
 export interface CabinetAction {
   kind: 'add' | 'move';
   /** Dates granted as holidays, ISO (CE). */
@@ -128,8 +145,7 @@ export function parseCabinetNotes(remarkLines: string[]): {
       .filter((clause) => clause.startsWith('มติ ครม.'));
 
     for (const clause of clauses) {
-      // The resolution's own date is the first date in the clause, right after the marker.
-      const resolutionDate = extractDates(clause.slice(0, 40))[0] ?? null;
+      const resolutionDate = extractResolutionDate(clause);
       const resolution: CabinetResolution = {
         date: resolutionDate,
         text: clause.replace(/\s*,\s*$/, ''),
@@ -156,8 +172,26 @@ export function parseCabinetNotes(remarkLines: string[]): {
               ...(movedFrom ? { movedFrom } : {}),
               resolution,
             });
-            found += 1;
+          } else {
+            // Reported on its own, not left to the catch-all below: a clause that also
+            // grants a day would otherwise drop an unreadable postponement without a word.
+            warnings.push(
+              `Cabinet note postpones a holiday in a way that could not be read; it was not ` +
+                `applied. Check it by hand: "${segment.trim()}"`,
+            );
           }
+          found += 1;
+          continue;
+        }
+
+        if (verb === 'ยกเลิก') {
+          // A cancellation is never applied automatically, and it is always reported —
+          // even when the same clause also grants a day, which used to hide it.
+          warnings.push(
+            `Cabinet note cancels something; cancellations are not applied automatically. ` +
+              `Check it and use data/overrides if a day must go: "${segment.trim()}"`,
+          );
+          found += 1;
           continue;
         }
 
@@ -193,9 +227,6 @@ export function parseCabinetNotes(remarkLines: string[]): {
             found += 1;
           }
         }
-
-        // "ยกเลิก" is matched only so segments split correctly. A cancellation is never
-        // applied automatically — it falls through to the warning below for a human.
       }
 
       if (found === 0) {
@@ -236,6 +267,41 @@ function carriedOverNewYearsEve(
 
   const newYearsEve = iso(yearCe - 1, 12, 31);
   return isWeekend(newYearsEve) ? { date: newYearsEve, name_th: 'วันสิ้นปี' } : null;
+}
+
+/**
+ * The furthest a วันหยุดชดเชย has ever sat after the observance it compensates is three days
+ * (สงกรานต์ 2568). A week leaves room for a long cluster of holidays without letting a
+ * relocated day claim an observance from months earlier.
+ */
+const MAX_SUBSTITUTION_GAP_DAYS = 7;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
+/**
+ * Take the nearest unclaimed weekend observance a substitution row can compensate, or null.
+ *
+ * วันแรงงาน is skipped for a government day off — offices do not compensate a day they
+ * never closed for — but stays available to a bank-only substitution, which is exactly what
+ * MyHora's labelled 3 พ.ค. 2564 row is.
+ */
+function claimObservance(
+  unclaimed: { date: string; name_th: string }[],
+  substitution: { date: string; isDayOff: boolean },
+): { date: string; name_th: string } | null {
+  for (let i = unclaimed.length - 1; i >= 0; i -= 1) {
+    const candidate = unclaimed[i]!;
+    // Sorted by date, so everything below this one is further away still.
+    if (daysBetween(candidate.date, substitution.date) > MAX_SUBSTITUTION_GAP_DAYS) return null;
+    if (substitution.isDayOff && resolveName(candidate.name_th).key === 'labour_day') continue;
+    unclaimed.splice(i, 1);
+    return candidate;
+  }
+  return null;
 }
 
 export interface ParsedMyhora {
@@ -296,9 +362,14 @@ export function parseMyhoraHtml(html: string, yearBe: number): ParsedMyhora {
   // working day for government offices on any weekday, would sit in the queue and steal
   // the pairing from the holiday actually being compensated.
   //
+  // On a weekend it is still eligible, but only for a substitution that is not itself a
+  // government day off: banks compensate วันแรงงาน, offices never do.
+  //
   // The pairing is inferred, not stated by the source. When ครม. grants fewer
   // substitutions than there were weekend holidays — as in 2567 — attribution between
   // two adjacent weekend days is genuinely ambiguous and the nearest one is assumed.
+  // A day further back than MAX_SUBSTITUTION_GAP_DAYS is never assumed: in 2564 an
+  // unclaimed อาสาฬหบูชา from July was paired with a ครม.-relocated day in October.
   const unclaimed: Row[] = [];
   for (const row of parsedRows) {
     const resolved = resolveName(row.name_th);
@@ -308,7 +379,7 @@ export function parseMyhoraHtml(html: string, yearBe: number): ParsedMyhora {
 
     let substitutesFor: SourceRecord['substitutes_for'] = null;
     if (resolved.type === 'substitution') {
-      const target = unclaimed.pop() ?? carriedOverNewYearsEve(row.date, yearCe);
+      const target = claimObservance(unclaimed, row) ?? carriedOverNewYearsEve(row.date, yearCe);
       if (target) {
         substitutesFor = { date: target.date, name_th: target.name_th };
       } else {

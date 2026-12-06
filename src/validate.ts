@@ -1,4 +1,4 @@
-import { HolidayYear } from './schema.js';
+import { HolidayYear, MAX_DAYS_OFF, MIN_DAYS_OFF } from './schema.js';
 import { lunarDates, type LunarHoliday } from './rules/lunar.js';
 import { beYear, currentYearCe, dayOfWeek, isValidIsoDate, isWeekend, toBuddhistIso } from './rules/dates.js';
 
@@ -97,8 +97,10 @@ export function validateYear(year: HolidayYear): string[] {
   }
 
   const daysOff = year.holidays.filter((h) => h.is_day_off).length;
-  if (daysOff < 12 || daysOff > 30) {
-    errors.push(`${year.year_be} has ${daysOff} days off, outside the plausible range of 12-30.`);
+  if (daysOff < MIN_DAYS_OFF || daysOff > MAX_DAYS_OFF) {
+    errors.push(
+      `${year.year_be} has ${daysOff} days off, outside the plausible range of ${MIN_DAYS_OFF}-${MAX_DAYS_OFF}.`,
+    );
   }
 
   const anyProvisional = year.holidays.some((h) => h.status === 'provisional');

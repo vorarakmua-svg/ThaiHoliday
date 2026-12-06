@@ -57,7 +57,7 @@ const RULES: NameRule[] = [
 
 /** Collapse whitespace and strip zero-width characters Google's feed injects. */
 export function normaliseThai(name: string): string {
-  return name.replace(/[​-‏﻿]/g, '').replace(/\s+/g, ' ').trim();
+  return name.replace(/[\u200B-\u200F\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 /**

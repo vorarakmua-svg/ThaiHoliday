@@ -63,6 +63,20 @@ describe('Google is corroboration only', () => {
     });
     expect(result.holidays[0]!.confirmed_by).toContain('google-ics');
   });
+
+  it('does not warn on Google’s วันแรงงาน substitution, which is not a government day off', () => {
+    const result = mergeYear({
+      yearBe: 2570,
+      sources: [
+        source('myhora-html', [{ source: 'myhora-html', ...NEW_YEAR, date: '2027-01-01' }]),
+        source('google-ics', [
+          { source: 'google-ics', date: '2027-05-03', name_th: 'วันหยุดชดเชยวันแรงงานแห่งชาติ' },
+        ]),
+      ],
+    });
+    expect(result.holidays.map((h) => h.date)).toEqual(['2027-01-01']);
+    expect(result.warnings.some((w) => w.includes('2027-05-03'))).toBe(false);
+  });
 });
 
 describe('BOT is a bank calendar, not a government one', () => {

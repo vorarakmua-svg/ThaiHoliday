@@ -124,6 +124,103 @@ describe('มติ ครม. notes', () => {
       warnings: [],
     });
   });
+
+  it('reports a cancellation even when the same clause also grants a day', () => {
+    // Regression: the cancellation was only reported when nothing else in the clause
+    // parsed, so a grant alongside it made it vanish without a word.
+    const { actions, warnings } = parseCabinetNotes([
+      'มติ ครม. 1 ก.ค. 2569 ยกเลิกวันหยุดราชการ 10 ก.ค. 2569 และเพิ่มวันหยุดราชการเป็นกรณีพิเศษ คือ 17 ก.ค. 2569',
+    ]);
+    expect(actions.map((a) => [a.kind, a.dates])).toEqual([['add', ['2026-07-17']]]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('cancels');
+    expect(warnings[0]).toContain('10 ก.ค. 2569');
+  });
+
+  it('reports a lone cancellation once, not twice', () => {
+    const { actions, warnings } = parseCabinetNotes([
+      'มติ ครม. 1 ก.ค. 2569 ยกเลิกวันหยุดราชการ 10 ก.ค. 2569',
+    ]);
+    expect(actions).toEqual([]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('cancels');
+  });
+
+  it('reports an unreadable postponement even when the clause also grants a day', () => {
+    // The 18 มี.ค. 2563 shape: a range postponed "ออกไปก่อน" with no target date.
+    const { actions, warnings } = parseCabinetNotes([
+      'มติ ครม. 1 ก.ค. 2569 เลื่อนวันหยุด 13-15 เม.ย. 2569 ออกไปก่อน และเพิ่มวันหยุดราชการ คือ 17 ก.ค. 2569',
+    ]);
+    expect(actions.map((a) => a.kind)).toEqual(['add']);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('postpones');
+  });
+
+  it('returns null for the resolution date when the cabinet meeting date is omitted', () => {
+    // Previously scanning the first 40 characters mistook the granted holiday for the meeting date.
+    const { actions } = parseCabinetNotes(['มติ ครม. เพิ่มวันหยุดพิเศษ คือ 16 ต.ค. 69']);
+    expect(actions).toHaveLength(1);
+    expect(actions[0]!.dates).toEqual(['2026-10-16']);
+    expect(actions[0]!.resolution.date).toBeNull();
+  });
+
+  it('reads a resolution date preceded by วันที่', () => {
+    const { actions } = parseCabinetNotes([
+      'มติ ครม. วันที่ 19 พ.ค. 2569 เพิ่มวันหยุดราชการเป็นกรณีพิเศษ คือ 16 ต.ค. 69',
+    ]);
+    expect(actions[0]!.resolution.date).toBe('2026-05-19');
+  });
+});
+
+describe('substitution pairing', () => {
+  const row = (yearBe: number, day: number, month: string, name: string, dayOff: boolean): string =>
+    `<div class="dxl"><span class="dxl-dmy-d">${day}</span><span class="dxl-dmy-m">${month}</span>` +
+    `<span class="dxl-dmy-y">${yearBe}</span><span class="dxl-dn">${name}</span>` +
+    `<span class="dxl-dn2">${dayOff ? 'หยุด' : '—'}</span></div>`;
+
+  const substitution = (html: string, yearBe: number, date: string) =>
+    parseMyhoraHtml(html, yearBe).records.find((r) => r.date === date);
+
+  it('never pairs a government day off with วันแรงงาน on a weekend', () => {
+    // 1 พ.ค. 2570 is a Saturday. Offices never close for it, so they never compensate it.
+    const html =
+      row(2570, 1, 'พฤษภาคม', 'วันแรงงาน', false) + row(2570, 3, 'พฤษภาคม', 'วันหยุดชดเชย', true);
+    expect(substitution(html, 2570, '2027-05-03')?.substitutes_for).toBeNull();
+  });
+
+  it('still pairs a bank-only substitution with วันแรงงาน', () => {
+    // MyHora labels 3 พ.ค. 2564 this way: a substitution that is not a government day off.
+    const html =
+      row(2564, 1, 'พฤษภาคม', 'วันแรงงาน', false) + row(2564, 3, 'พฤษภาคม', 'วันหยุดชดเชย', false);
+    expect(substitution(html, 2564, '2021-05-03')?.substitutes_for).toEqual({
+      date: '2021-05-01',
+      name_th: 'วันแรงงาน',
+    });
+  });
+
+  it('skips past วันแรงงาน to the holiday actually being compensated', () => {
+    // 1 พ.ค. 2565 is a Sunday. A hypothetical observance the Saturday before sits under
+    // วันแรงงาน in the queue, and is the one Monday's day off compensates.
+    const html =
+      row(2565, 30, 'เมษายน', 'วันจักรี', false) +
+      row(2565, 1, 'พฤษภาคม', 'วันแรงงาน', false) +
+      row(2565, 2, 'พฤษภาคม', 'วันหยุดชดเชย', true);
+    expect(substitution(html, 2565, '2022-05-02')?.substitutes_for).toEqual({
+      date: '2022-04-30',
+      name_th: 'วันจักรี',
+    });
+  });
+
+  it('does not reach back months for an observance to compensate', () => {
+    // Regression from the published 2564 data: 22 ต.ค. 2564, a day ครม. relocated, was
+    // paired with an unclaimed อาสาฬหบูชา from 24 ก.ค.
+    const html =
+      row(2564, 24, 'กรกฎาคม', 'วันอาสาฬหบูชา', false) +
+      row(2564, 22, 'ตุลาคม', 'วันหยุดชดเชย', true);
+    const parsed = parseMyhoraHtml(html, 2564);
+    expect(parsed.records.find((r) => r.date === '2021-10-22')?.substitutes_for).toBeNull();
+    expect(parsed.warnings.some((w) => w.includes('2021-10-22'))).toBe(true);
+  });
 });
 
 describe('provisional detection', () => {

@@ -143,7 +143,7 @@ and reported.
 
 ```bash
 npm install
-npm test                          # 106 tests, all offline against vendored fixtures
+npm test                          # 117 tests, all offline against vendored fixtures
 npm run typecheck
 ```
 
@@ -160,7 +160,7 @@ changes.
 
 | Command | Purpose |
 | --- | --- |
-| `refresh [--dry-run] [--years=…]` | Re-collect changeable years and render a PR body |
+| `refresh [--dry-run] [--force] [--years=…]` | Re-collect changeable years and render a PR body |
 | `watch [--years=…]` | Compare CI-reachable sources against committed data. Reports only |
 | `verify [YEAR_BE]` | Collect one year live, print it, write nothing |
 | `validate` | Check every file in `data/` and `data/overrides/` against the schema and sanity rules |
