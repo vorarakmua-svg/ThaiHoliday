@@ -3,11 +3,12 @@
   "year_be": 2569,
   "status": "confirmed",
   "frozen": false,
-  "generated_at": "2026-08-20T12:56:58.957Z",
+  "generated_at": "2026-12-06T13:06:49.568Z",
   "source_urls": [
     "https://myhora.com/calendar/holiday-2569.aspx",
     "https://www.myhora.com/calendar/ical/holiday.aspx",
     "computed from statute — see src/rules/fixed.ts",
+    "computed from the Thai lunar calendar — see src/rules/lunar.ts",
     "https://calendar.google.com/calendar/ical/th.th%23holiday%40group.v.calendar.google.com/public/basic.ics",
     "https://www.bot.or.th/th/financial-institutions-holiday.html"
   ],
@@ -49,8 +50,7 @@
       "confirmed_by": [
         "myhora-html",
         "myhora-ics",
-        "google-ics",
-        "bot-html"
+        "google-ics"
       ]
     },
     {
@@ -68,6 +68,7 @@
       "confirmed_by": [
         "myhora-html",
         "myhora-ics",
+        "lunar-calendar",
         "google-ics"
       ]
     },
@@ -217,6 +218,7 @@
       "confirmed_by": [
         "myhora-html",
         "myhora-ics",
+        "lunar-calendar",
         "google-ics"
       ]
     },
@@ -294,6 +296,7 @@
       "confirmed_by": [
         "myhora-html",
         "myhora-ics",
+        "lunar-calendar",
         "google-ics"
       ]
     },
@@ -311,7 +314,8 @@
       "cabinet_resolution": null,
       "confirmed_by": [
         "myhora-html",
-        "myhora-ics"
+        "myhora-ics",
+        "lunar-calendar"
       ]
     },
     {
@@ -368,8 +372,7 @@
         "text": "มติ ครม. 19 พ.ค. 2569 เพิ่มวันหยุดราชการปี 2569 เป็นกรณีพิเศษ 1 วัน คือ 16 ต.ค. 69 และให้เวิร์กฟรอมโฮม (WFH) วันที่ 12, 14 - 15 ต.ค. 69 (เฉพาะพื้นที่กรุงเทพฯ)"
       },
       "confirmed_by": [
-        "myhora-html",
-        "bot-html"
+        "myhora-html"
       ]
     },
     {
@@ -451,6 +454,24 @@
       ]
     },
     {
+      "date": "2026-12-16",
+      "date_be": "2569-12-16",
+      "day_of_week": "wednesday",
+      "key": "special_cabinet_holiday",
+      "name_th": "วันหยุดพิเศษ (ครม.)",
+      "name_en": "Special Cabinet Holiday",
+      "type": "special_cabinet",
+      "status": "confirmed",
+      "is_day_off": true,
+      "substitutes_for": null,
+      "cabinet_resolution": null,
+      "confirmed_by": [
+        "myhora-html",
+        "myhora-ics",
+        "google-ics"
+      ]
+    },
+    {
       "date": "2026-12-31",
       "date_be": "2569-12-31",
       "day_of_week": "thursday",
@@ -471,6 +492,8 @@
     }
   ],
   "warnings": [
-    "Cabinet note grants 2026-10-16 but MyHora's calendar table has no row for it — verify before merging."
+    "Could not extract any holiday change from cabinet note: \"มติ ครม. 27 พ.ค. 2569 เพิ่มวันหยุดราชการปี 2569 เป็นกรณีพิเศษ เนื่องจากสถานการณ์น้ำท่วม 2 วัน คือ 28-29 ก.ย. 69 (เฉพาะพื้นที่กรุงเทพฯ นนทบุรี ปทุมธานี และ สมุทรปราการ)\"",
+    "Cabinet note grants 2026-10-16 but MyHora's calendar table has no row for it — verify before merging.",
+    "2026-12-16 (วันหยุดพิเศษ (ครม.)) is a cabinet holiday with no มติ ครม. cited. The day itself is attested; only the citation is missing."
   ]
 }

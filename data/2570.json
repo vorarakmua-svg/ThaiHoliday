@@ -1,13 +1,14 @@
 {
   "year": 2027,
   "year_be": 2570,
-  "status": "provisional",
+  "status": "confirmed",
   "frozen": false,
-  "generated_at": "2026-08-20T12:57:04.937Z",
+  "generated_at": "2026-12-06T13:06:50.411Z",
   "source_urls": [
     "https://myhora.com/calendar/holiday-2570.aspx",
     "https://www.myhora.com/calendar/ical/holiday.aspx",
     "computed from statute — see src/rules/fixed.ts",
+    "computed from the Thai lunar calendar — see src/rules/lunar.ts",
     "https://calendar.google.com/calendar/ical/th.th%23holiday%40group.v.calendar.google.com/public/basic.ics",
     "https://www.bot.or.th/th/financial-institutions-holiday.html"
   ],
@@ -38,12 +39,14 @@
       "name_th": "วันมาฆบูชา",
       "name_en": "Makha Bucha Day",
       "type": "public",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": false,
       "substitutes_for": null,
       "cabinet_resolution": null,
       "confirmed_by": [
-        "myhora-html"
+        "myhora-html",
+        "lunar-calendar",
+        "google-ics"
       ]
     },
     {
@@ -54,7 +57,7 @@
       "name_th": "วันหยุดชดเชย",
       "name_en": "Substitution Holiday",
       "type": "substitution",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": true,
       "substitutes_for": {
         "date": "2027-02-21",
@@ -62,7 +65,8 @@
       },
       "cabinet_resolution": null,
       "confirmed_by": [
-        "myhora-html"
+        "myhora-html",
+        "google-ics"
       ]
     },
     {
@@ -145,7 +149,7 @@
       "name_th": "วันแรงงาน",
       "name_en": "National Labour Day",
       "type": "public",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": false,
       "substitutes_for": null,
       "cabinet_resolution": null,
@@ -173,6 +177,22 @@
       ]
     },
     {
+      "date": "2027-05-10",
+      "date_be": "2570-05-10",
+      "day_of_week": "monday",
+      "key": "royal_ploughing_day",
+      "name_th": "วันพืชมงคล",
+      "name_en": "Royal Ploughing Ceremony Day",
+      "type": "royal",
+      "status": "confirmed",
+      "is_day_off": true,
+      "substitutes_for": null,
+      "cabinet_resolution": null,
+      "confirmed_by": [
+        "myhora-html"
+      ]
+    },
+    {
       "date": "2027-05-20",
       "date_be": "2570-05-20",
       "day_of_week": "thursday",
@@ -180,12 +200,14 @@
       "name_th": "วันวิสาขบูชา",
       "name_en": "Visakha Bucha Day",
       "type": "public",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": true,
       "substitutes_for": null,
       "cabinet_resolution": null,
       "confirmed_by": [
-        "myhora-html"
+        "myhora-html",
+        "lunar-calendar",
+        "google-ics"
       ]
     },
     {
@@ -214,12 +236,14 @@
       "name_th": "วันอาสาฬหบูชา",
       "name_en": "Asarnha Bucha Day",
       "type": "public",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": false,
       "substitutes_for": null,
       "cabinet_resolution": null,
       "confirmed_by": [
-        "myhora-html"
+        "myhora-html",
+        "lunar-calendar",
+        "google-ics"
       ]
     },
     {
@@ -230,12 +254,14 @@
       "name_th": "วันเข้าพรรษา",
       "name_en": "Buddhist Lent Day",
       "type": "public",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": true,
       "substitutes_for": null,
       "cabinet_resolution": null,
       "confirmed_by": [
-        "myhora-html"
+        "myhora-html",
+        "lunar-calendar",
+        "google-ics"
       ]
     },
     {
@@ -246,7 +272,7 @@
       "name_th": "วันหยุดชดเชย",
       "name_en": "Substitution Holiday",
       "type": "substitution",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": true,
       "substitutes_for": {
         "date": "2027-07-18",
@@ -337,7 +363,7 @@
       "name_th": "วันหยุดชดเชย",
       "name_en": "Substitution Holiday",
       "type": "substitution",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": true,
       "substitutes_for": {
         "date": "2027-10-23",
@@ -375,7 +401,7 @@
       "name_th": "วันหยุดชดเชย",
       "name_en": "Substitution Holiday",
       "type": "substitution",
-      "status": "provisional",
+      "status": "confirmed",
       "is_day_off": true,
       "substitutes_for": {
         "date": "2027-12-05",
@@ -425,7 +451,6 @@
     }
   ],
   "warnings": [
-    "MyHora's iCalendar feed covers a different year than 2570; it only ever serves the current year.",
-    "google-ics lists a holiday on 2027-05-03 (\"วันหยุดชดเชยวันแรงงานแห่งชาติ\") that no authoritative source reports. Check whether it is a real day off before merging."
+    "MyHora's iCalendar feed covers a different year than 2570; it only ever serves the current year."
   ]
 }
