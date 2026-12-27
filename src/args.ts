@@ -19,3 +19,14 @@ export function parseYearList(value: string | undefined, fallback: number[]): nu
   }
   return [...years].sort((a, b) => a - b);
 }
+
+/**
+ * Parse the optional single year argument for `verify`. Rejects anything other than a
+ * single 4-digit Buddhist year so typos such as `verify 69` or `--years=2569` fail loudly
+ * instead of silently verifying the current year.
+ */
+export function parseVerifyYear(args: string[], fallback: number): number {
+  if (args.length === 0) return fallback;
+  if (args.length === 1 && /^\d{4}$/.test(args[0]!)) return Number(args[0]);
+  throw new Error(`Cannot read "${args.join(' ')}" as a single Buddhist year, e.g. 2569.`);
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   dayOfWeek,
+  daysBetween,
   expandBuddhistYear,
   isWeekend,
   monthFromThaiAbbr,
@@ -9,8 +10,9 @@ import {
   toBuddhistIso,
 } from '../src/rules/dates.js';
 import { resolveName } from '../src/rules/names.js';
-import { computeSubstitutions } from '../src/rules/substitution.js';
 import { fixedHolidays } from '../src/rules/fixed.js';
+import { lunarHolidays } from '../src/rules/lunar.js';
+import { computeStandardSubstitutions } from '../src/rules/substitutions.js';
 
 describe('date helpers', () => {
   it('expands abbreviated Buddhist years as MyHora writes them', () => {
@@ -45,6 +47,12 @@ describe('date helpers', () => {
 
   it('converts to Buddhist Era', () => {
     expect(toBuddhistIso('2026-01-02')).toBe('2569-01-02');
+  });
+
+  it('measures whole-day differences across year boundaries', () => {
+    expect(daysBetween('2026-05-31', '2026-06-01')).toBe(1);
+    expect(daysBetween('2025-12-31', '2026-01-02')).toBe(2);
+    expect(daysBetween('2026-06-01', '2026-05-31')).toBe(-1);
   });
 });
 
@@ -94,34 +102,6 @@ describe('name resolution', () => {
   });
 });
 
-describe('substitution rule', () => {
-  it('moves a Sunday observance to Monday (วันวิสาขบูชา 2569)', () => {
-    const subs = computeSubstitutions([{ date: '2026-05-31', name_th: 'วันวิสาขบูชา' }]);
-    expect(subs).toEqual([
-      { date: '2026-06-01', substitutes_for: { date: '2026-05-31', name_th: 'วันวิสาขบูชา' } },
-    ]);
-  });
-
-  it('skips the weekend after a Saturday observance (วันพ่อ 2569)', () => {
-    const subs = computeSubstitutions([{ date: '2026-12-05', name_th: 'วันพ่อ' }]);
-    expect(subs[0]!.date).toBe('2026-12-07');
-  });
-
-  it('rolls a Saturday/Sunday pair onto consecutive weekdays without colliding', () => {
-    // Songkran 2567: 13 Apr Sat, 14 Apr Sun, 15 Apr Mon.
-    const subs = computeSubstitutions([
-      { date: '2024-04-13', name_th: 'วันสงกรานต์' },
-      { date: '2024-04-14', name_th: 'วันสงกรานต์' },
-      { date: '2024-04-15', name_th: 'วันสงกรานต์' },
-    ]);
-    expect(subs.map((s) => s.date)).toEqual(['2024-04-16', '2024-04-17']);
-  });
-
-  it('leaves weekday observances alone', () => {
-    expect(computeSubstitutions([{ date: '2026-01-01', name_th: 'วันขึ้นปีใหม่' }])).toEqual([]);
-  });
-});
-
 describe('fixed statutory holidays', () => {
   it('excludes วันแรงงาน, which is not a government holiday', () => {
     const names = fixedHolidays(2569).map((h) => h.name_th);
@@ -142,5 +122,64 @@ describe('fixed statutory holidays', () => {
 
   it('yields 14 days for a current year', () => {
     expect(fixedHolidays(2569)).toHaveLength(14);
+  });
+});
+
+describe('standard substitution rule', () => {
+  it('moves Saturday and Sunday observances to the next free weekday', () => {
+    const subs = computeStandardSubstitutions(2569, [
+      { date: '2026-05-31', name_th: 'วันวิสาขบูชา' },
+      { date: '2026-12-05', name_th: 'วันพ่อ' },
+    ]);
+    expect(subs.map((s) => [s.date, s.substitutes_for?.date])).toEqual([
+      ['2026-06-01', '2026-05-31'],
+      ['2026-12-07', '2026-12-05'],
+    ]);
+  });
+
+  it('grants a single substitution for a consecutive Saturday/Sunday holiday pair', () => {
+    // Matches Songkran 2567 (Sat 13, Sun 14, Mon 15 Apr -> single substitution on Tue 16 Apr).
+    const subs = computeStandardSubstitutions(2567, [
+      { date: '2024-04-13', name_th: 'วันสงกรานต์' },
+      { date: '2024-04-14', name_th: 'วันสงกรานต์' },
+      { date: '2024-04-15', name_th: 'วันสงกรานต์' },
+    ]);
+    expect(subs.map((s) => [s.date, s.substitutes_for?.date])).toEqual([
+      ['2024-04-16', '2024-04-14'],
+    ]);
+  });
+
+  it('carries over weekend New Year Eve from the previous year and drops spillover into next year', () => {
+    // 2017-12-31 was Sunday; 2018-01-01 was Monday -> substitution on Tue 2018-01-02.
+    const y2561 = computeStandardSubstitutions(2561, fixedHolidays(2561));
+    expect(y2561[0]?.date).toBe('2018-01-02');
+    expect(y2561[0]?.substitutes_for).toEqual({ date: '2017-12-31', name_th: 'วันสิ้นปี' });
+
+    // 2028-12-31 is Sunday; its substitution belongs in 2029, not 2028.
+    const y2571 = computeStandardSubstitutions(2571, [
+      ...fixedHolidays(2571),
+      ...lunarHolidays(2571),
+    ]);
+    expect(y2571.every((s) => s.date.startsWith('2028-'))).toBe(true);
+    expect(y2571.map((s) => s.date)).toEqual([
+      '2028-01-03',
+      '2028-04-17',
+      '2028-06-05',
+      '2028-08-14',
+      '2028-12-11',
+    ]);
+  });
+
+  it('matches all four substitutions of พ.ศ. 2570 including Asarnha+Khao Phansa', () => {
+    const subs = computeStandardSubstitutions(2570, [
+      ...fixedHolidays(2570),
+      ...lunarHolidays(2570),
+    ]);
+    expect(subs.map((s) => [s.date, s.substitutes_for?.date])).toEqual([
+      ['2027-02-22', '2027-02-21'],
+      ['2027-07-20', '2027-07-18'],
+      ['2027-10-25', '2027-10-23'],
+      ['2027-12-06', '2027-12-05'],
+    ]);
   });
 });

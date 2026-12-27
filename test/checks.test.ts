@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateYear } from '../src/validate.js';
 import { loadOverride } from '../src/overrides.js';
-import { diffYear } from '../src/diff.js';
+import { diffYear, summarizeRefreshOutput } from '../src/diff.js';
 import { currentYearCe } from '../src/rules/dates.js';
-import { parseYearList } from '../src/args.js';
+import { parseVerifyYear, parseYearList } from '../src/args.js';
 import { HttpStatusError, isRetryable } from '../src/http.js';
 import { buildSite, writeYear } from '../src/build.js';
 import type { Holiday, HolidayYear } from '../src/schema.js';
@@ -73,6 +73,80 @@ describe('data validation', () => {
   it('catches a provisional year with nothing provisional in it', () => {
     expect(validateYear(year([holiday()], { status: 'provisional' }))).toHaveLength(1);
   });
+
+  it('catches an impossible cabinet_resolution.date', () => {
+    const errors = validateYear(
+      year([
+        holiday({
+          type: 'special_cabinet',
+          cabinet_resolution: { date: '2026-02-30', text: 'มติ ครม.' },
+        }),
+      ]),
+    );
+    expect(errors.some((e) => e.includes('cabinet_resolution.date'))).toBe(true);
+  });
+
+  it('catches an impossible substitutes_for.date', () => {
+    const errors = validateYear(
+      year([
+        holiday({
+          date: '2026-06-01',
+          date_be: '2569-06-01',
+          day_of_week: 'monday',
+          key: 'substitution_holiday',
+          type: 'substitution',
+          substitutes_for: { date: '2026-02-30', name_th: 'วันวิสาขบูชา' },
+        }),
+      ]),
+    );
+    expect(errors.some((e) => e.includes('substitutes_for.date'))).toBe(true);
+  });
+
+  it('catches a substitution paired with a weekend observance too far away or in the future', () => {
+    const stale = validateYear(
+      year([
+        holiday({
+          date: '2026-10-22',
+          date_be: '2569-10-22',
+          day_of_week: 'thursday',
+          key: 'substitution_holiday',
+          type: 'substitution',
+          substitutes_for: { date: '2026-07-18', name_th: 'วันอาสาฬหบูชา' },
+        }),
+      ]),
+    );
+    expect(stale.some((e) => e.includes('days away'))).toBe(true);
+
+    const future = validateYear(
+      year([
+        holiday({
+          date: '2026-05-29',
+          date_be: '2569-05-29',
+          day_of_week: 'friday',
+          key: 'substitution_holiday',
+          type: 'substitution',
+          substitutes_for: { date: '2026-05-31', name_th: 'วันวิสาขบูชา' },
+        }),
+      ]),
+    );
+    expect(future.some((e) => e.includes('days away'))).toBe(true);
+  });
+
+  it('accepts a valid substitution within 1-7 days of a weekend observance', () => {
+    const errors = validateYear(
+      year([
+        holiday({
+          date: '2026-06-01',
+          date_be: '2569-06-01',
+          day_of_week: 'monday',
+          key: 'substitution_holiday',
+          type: 'substitution',
+          substitutes_for: { date: '2026-05-31', name_th: 'วันวิสาขบูชา' },
+        }),
+      ]),
+    );
+    expect(errors).toEqual([]);
+  });
 });
 
 const tempDirs: string[] = [];
@@ -123,6 +197,36 @@ describe('override files', () => {
     const root = write(2569, 'remove:\n  - date: 2027-01-01\n    note: wrong file\n');
     expect(() => loadOverride(2569, root)).toThrow(/outside/);
   });
+
+  it('rejects an impossible cabinet_resolution.date', () => {
+    const root = write(
+      2569,
+      [
+        'add:',
+        '  - date: 2026-10-16',
+        '    cabinet_resolution:',
+        '      date: 2026-02-30',
+        '      text: มติ ครม.',
+        '    note: typo in resolution date',
+      ].join('\n'),
+    );
+    expect(() => loadOverride(2569, root)).toThrow(/cabinet_resolution\.date/);
+  });
+
+  it('allows a cabinet_resolution.date from an earlier year', () => {
+    const root = write(
+      2569,
+      [
+        'add:',
+        '  - date: 2026-01-02',
+        '    cabinet_resolution:',
+        '      date: 2024-11-12',
+        '      text: มติ ครม. 12 พ.ย. 2567',
+        '    note: decided two years earlier',
+      ].join('\n'),
+    );
+    expect(loadOverride(2569, root)?.add?.[0]?.cabinet_resolution?.date).toBe('2024-11-12');
+  });
 });
 
 describe('pull request diff', () => {
@@ -148,6 +252,20 @@ describe('pull request diff', () => {
     const diff = diffYear(year([holiday()]), year([holiday({ name_th: 'วันขึ้นปีใหม่ ' })]));
     expect(diff.cabinetChange).toBe(false);
   });
+
+  it('reports written years for --force metadata rewrites in GITHUB_OUTPUT summary', () => {
+    const empty = diffYear(year([holiday()]), year([holiday()]));
+    expect(summarizeRefreshOutput([empty], [2569])).toEqual({
+      changed: true,
+      cabinet_change: false,
+      years: '2569',
+    });
+    expect(summarizeRefreshOutput([empty], [])).toEqual({
+      changed: false,
+      cabinet_change: false,
+      years: '',
+    });
+  });
 });
 
 describe('current year', () => {
@@ -167,6 +285,14 @@ describe('year arguments', () => {
   it('rejects anything it cannot read instead of selecting nothing', () => {
     expect(() => parseYearList('69', [])).toThrow(/69/);
     expect(() => parseYearList('2570-2569', [])).toThrow(/2570-2569/);
+  });
+
+  it('parses verify year strictly instead of falling back on typos', () => {
+    expect(parseVerifyYear([], 2569)).toBe(2569);
+    expect(parseVerifyYear(['2570'], 2569)).toBe(2570);
+    expect(() => parseVerifyYear(['69'], 2569)).toThrow(/69/);
+    expect(() => parseVerifyYear(['--years=2569'], 2569)).toThrow(/--years=2569/);
+    expect(() => parseVerifyYear(['2569', '2570'], 2569)).toThrow(/2569 2570/);
   });
 });
 

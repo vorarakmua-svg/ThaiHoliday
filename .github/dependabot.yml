@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Keep python-holidays (vacanza/holidays) in requirements-ci.txt fresh so CI picks up
+  # newly announced วันพืชมงคล and มติ ครม. special holidays automatically.
+  - package-ecosystem: pip
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: wednesday
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies

@@ -170,6 +170,77 @@ describe('มติ ครม. notes', () => {
     ]);
     expect(actions[0]!.resolution.date).toBe('2026-05-19');
   });
+
+  it('skips regional/local grants qualified in parentheses instead of stripping the qualifier', () => {
+    // Real 2569 flood note (range) as well as single-day and comma-list shapes that would
+    // otherwise have leaked as nationwide holidays once "(" was truncated away.
+    const notes = [
+      'มติ ครม. 27 พ.ค. 2569 เพิ่มวันหยุดราชการปี 2569 เป็นกรณีพิเศษ เนื่องจากสถานการณ์น้ำท่วม 2 วัน คือ 28-29 ก.ย. 69 (เฉพาะพื้นที่กรุงเทพฯ นนทบุรี ปทุมธานี และ สมุทรปราการ)',
+      'มติ ครม. 27 พ.ค. 2569 เพิ่มวันหยุดราชการปี 2569 เป็นกรณีพิเศษ 1 วัน คือ 28 ก.ย. 69 (เฉพาะพื้นที่กรุงเทพฯ)',
+      'มติ ครม. 27 พ.ค. 2569 เพิ่มวันหยุดราชการปี 2569 เป็นกรณีพิเศษ 2 วัน คือ 28, 29 ก.ย. 69 (เฉพาะจังหวัดสมุทรปราการ)',
+    ];
+    for (const note of notes) {
+      const { actions, warnings } = parseCabinetNotes([note]);
+      expect(actions, note).toEqual([]);
+      expect(warnings, note).toHaveLength(1);
+      expect(warnings[0], note).toContain('regional holiday grant');
+    }
+  });
+
+  it('skips regional and bank-only grants when the scope word appears before คือ', () => {
+    const regional = parseCabinetNotes([
+      'มติ ครม. 1 ก.พ. 2570 เพิ่มวันหยุดราชการประจำภาคเหนือ 1 วัน คือ 15 มี.ค. 70',
+    ]);
+    expect(regional.actions).toEqual([]);
+    expect(regional.warnings[0]).toContain('regional holiday grant');
+
+    const bankOnly = parseCabinetNotes([
+      'มติ ครม. 1 ก.พ. 2570 เพิ่มวันหยุดธนาคารเป็นกรณีพิเศษ 1 วัน คือ 15 มี.ค. 70',
+    ]);
+    expect(bankOnly.actions).toEqual([]);
+    expect(bankOnly.warnings[0]).toContain('ธปท.');
+  });
+
+  it('keeps mid-list dates after parenthetical labels and drops appended ธปท. tails', () => {
+    const line =
+      'มติ ครม. 29 ธ.ค. 2563 ประกาศวันหยุดราชการปี 2564 เพิ่มเป็นกรณีพิเศษ 4 วัน คือ ' +
+      '[1.] 12 ก.พ. 2564 (วันตรุษจีน) , [2.] 12 เม.ย. 2564 , [3.] 27 ก.ค. 2564 (1) ' +
+      '[4.] 24 ก.ย. 2564 (วันมหิดล) และ ให้เลื่อนวันหยุดชดเชย วันปิยมหาราช จาก 25 ต.ค. 2564 ' +
+      'เป็น 22 ต.ค. 2564 / ธปท. 2 ม.ค. 2564 ประกาศวันหยุดธนาคารปี 2564 เพิ่มเป็นกรณีพิเศษ 1 วัน ' +
+      'คือ 15 ต.ค. 2564 และ เลื่อนวันหยุดชดเชย วันปิยมหาราช ตามประกาศ ครม. ข้างต้น';
+
+    const { actions, warnings } = parseCabinetNotes([line]);
+    expect(actions.map((a) => ({ kind: a.kind, dates: a.dates, movedFrom: a.movedFrom }))).toEqual([
+      {
+        kind: 'add',
+        dates: ['2021-02-12', '2021-04-12', '2021-07-27', '2021-09-24'],
+        movedFrom: undefined,
+      },
+      { kind: 'move', dates: ['2021-10-22'], movedFrom: '2021-10-25' },
+    ]);
+    // The BOT tail must be reported as skipped without adding 2021-10-15 or warning on BOT's เลื่อน.
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ธปท.');
+  });
+
+  it('ignores dates inside parenthetical explanations without dropping comma-separated BOT tails', () => {
+    const line =
+      'มติ ครม. 23 ก.ย. 2563 ประกาศวันหยุดราชการเพิ่มเติมเป็นกรณีพิเศษ 19 , 20 พ.ย. 2563 ' +
+      'และ 11 ธ.ค. 2563 (แทนชดเชยวันพ่อ 7 ธ.ค. 2563) , ธปท. เลื่อนวันหยุดเทศกาลสงกรานต์ ' +
+      '13-15 เม.ย. 2563 ชดเชย 27 ก.ค. 2563 และ 4 , 7 ก.ย. 2563';
+    const { actions, warnings } = parseCabinetNotes([line]);
+    expect(actions.map((a) => a.dates)).toEqual([['2020-11-19', '2020-11-20', '2020-12-11']]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ธปท.');
+  });
+
+  it('handles ประกาศ when วันหยุด precedes คือ and WFH tails with spaced และ ให้', () => {
+    const declared = parseCabinetNotes([
+      'มติ ครม. 1 ก.พ. 2570 ประกาศวันหยุดราชการเป็นกรณีพิเศษ 1 วัน คือ 15 มี.ค. 70 และ ให้เวิร์กฟรอมโฮม 16 มี.ค. 70 (เฉพาะพื้นที่กรุงเทพฯ)',
+    ]);
+    expect(declared.actions.map((a) => a.dates)).toEqual([['2027-03-15']]);
+    expect(declared.warnings).toEqual([]);
+  });
 });
 
 describe('substitution pairing', () => {

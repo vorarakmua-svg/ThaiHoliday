@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseIcs } from '../src/sources/ics.js';
 import { parseGoogleIcs } from '../src/sources/google-ics.js';
 import { parseMyhoraIcs } from '../src/sources/myhora-ics.js';
-import { parseBotHtml } from '../src/sources/bot-html.js';
+import { parseBotHtml, parseBotJson } from '../src/sources/bot-html.js';
 
 const fixture = (name: string): string =>
   readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');
@@ -12,6 +12,8 @@ const fixture = (name: string): string =>
 const googleIcs = fixture('google-th.ics');
 const myhoraIcs = fixture('myhora-current.ics');
 const botHtml = fixture('bot-fi-holiday.html');
+const botModel2569 = fixture('bot-model-2569.json');
+const botModel2570 = fixture('bot-model-2570.json');
 
 describe('iCalendar reader', () => {
   it('unfolds continuation lines', () => {
@@ -118,5 +120,67 @@ describe('Bank of Thailand announcements', () => {
 
   it('returns nothing for a year the page does not cover', () => {
     expect(parseBotHtml(botHtml, 2560).records).toEqual([]);
+  });
+
+  it('reads every date when BOT grants multiple days in a single sentence', () => {
+    const html =
+      '<p>กำหนดให้วันจันทร์ที่ 2 มิถุนายน 2568 และวันจันทร์ที่ 11 สิงหาคม 2568 ' +
+      'เป็นวันหยุดทำการของสถาบันการเงินเพิ่มเป็นกรณีพิเศษ</p>';
+    expect(parseBotHtml(html, 2568).records.map((r) => r.date)).toEqual([
+      '2025-06-02',
+      '2025-08-11',
+    ]);
+  });
+
+  it('reads comma-separated multi-date grants and filters cross-year lists to the requested year', () => {
+    const html =
+      '<p>กำหนดให้วันจันทร์ที่ 2 มิถุนายน 2568, วันจันทร์ที่ 11 สิงหาคม 2568 ' +
+      'และวันศุกร์ที่ 2 มกราคม 2569 เป็นวันหยุดทำการเพิ่มเป็นกรณีพิเศษ</p>';
+    expect(parseBotHtml(html, 2568).records.map((r) => r.date)).toEqual([
+      '2025-06-02',
+      '2025-08-11',
+    ]);
+    expect(parseBotHtml(html, 2569).records.map((r) => r.date)).toEqual(['2026-01-02']);
+  });
+
+  it('does not merge adjacent rows that lack an explicit list conjunction', () => {
+    const html =
+      '<table><tr><td>วันพฤหัสบดีที่ 1 มกราคม 2569</td><td></td></tr>' +
+      '<tr><td>วันศุกร์ที่ 2 มกราคม 2569</td><td>เป็นวันหยุดทำการเพิ่มเป็นกรณีพิเศษ</td></tr></table>';
+    expect(parseBotHtml(html, 2569).records.map((r) => r.date)).toEqual(['2026-01-02']);
+  });
+
+  it('catches special grants phrased as เป็นกรณีพิเศษ without the word เพิ่ม', () => {
+    // Live Dec 2026 BOT banner wording for 16 ธ.ค. 2569 omits "เพิ่ม".
+    const html =
+      '<p>โดยกำหนดให้วันพุธที่ 16 ธันวาคม 2569 เป็นวันหยุดทำการของสถาบันการเงินและสถาบันการเงินเฉพาะกิจเป็นกรณีพิเศษ</p>';
+    expect(parseBotHtml(html, 2569).records.map((r) => r.date)).toEqual(['2026-12-16']);
+  });
+
+  it('flags area-scoped BOT grants from both HTML and per-year JSON', () => {
+    expect(parseBotHtml(botHtml, 2569).areaScopedDates).toEqual(['2026-10-16']);
+
+    const y2569 = parseBotJson(botModel2569, 2569);
+    expect(y2569.hasSchedule).toBe(true);
+    expect(y2569.records.map((r) => r.date)).toEqual(['2026-01-02', '2026-10-16', '2026-12-16']);
+    expect(y2569.areaScopedDates).toEqual(['2026-10-16']);
+    expect(y2569.records.map((r) => r.date)).not.toContain('2026-05-01');
+  });
+
+  it('distinguishes a published year with no special grants from an unpublished future year', () => {
+    const y2570 = parseBotJson(botModel2570, 2570);
+    expect(y2570.hasSchedule).toBe(true);
+    expect(y2570.records).toEqual([]);
+
+    const y2571 = parseBotJson(
+      JSON.stringify({ notFoundEventLabel: 'ไม่มีวันหยุด', calendarDisclaimer: null }),
+      2571,
+    );
+    expect(y2571.hasSchedule).toBe(false);
+    expect(y2571.records).toEqual([]);
+  });
+
+  it('fails loudly when BOT JSON returns an HTML maintenance page instead of JSON', () => {
+    expect(() => parseBotJson('<html><title>The website is under maintenance.</title></html>', 2570)).toThrow();
   });
 });

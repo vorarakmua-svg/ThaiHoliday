@@ -336,4 +336,23 @@ describe('cross-checks over the merged year', () => {
     });
     expect(result.warnings.some((w) => w.includes('outside the expected range'))).toBe(true);
   });
+
+  it('flags a substitution paired with a weekend observance more than 7 days away', () => {
+    const result = mergeYear({
+      yearBe: 2564,
+      sources: [
+        source('myhora-html', [
+          {
+            source: 'myhora-html',
+            date: '2021-10-22',
+            name_th: 'วันหยุดชดเชย',
+            type: 'substitution',
+            is_day_off: true,
+            substitutes_for: { date: '2021-07-24', name_th: 'วันอาสาฬหบูชา' },
+          },
+        ]),
+      ],
+    });
+    expect(result.warnings.some((w) => w.includes('90 days away'))).toBe(true);
+  });
 });

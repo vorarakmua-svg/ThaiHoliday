@@ -9,6 +9,13 @@ export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const MIN_DAYS_OFF = 12;
 export const MAX_DAYS_OFF = 30;
 
+/**
+ * Maximum days between a weekend observance and its วันหยุดชดเชย. The furthest real gap
+ * has been three days (สงกรานต์ 2568); a week leaves room for holiday clusters without
+ * letting a relocated day claim an observance from months earlier.
+ */
+export const MAX_SUBSTITUTION_GAP_DAYS = 7;
+
 export const DayOfWeek = z.enum([
   'sunday',
   'monday',

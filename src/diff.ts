@@ -61,6 +61,18 @@ export function isEmpty(diff: YearDiff): boolean {
   return diff.added.length === 0 && diff.removed.length === 0 && diff.changed.length === 0;
 }
 
+/** Values exported to `GITHUB_OUTPUT` after `refresh`. Counts `--force` rewrites too. */
+export function summarizeRefreshOutput(
+  diffs: YearDiff[],
+  writtenYears: number[],
+): { changed: boolean; cabinet_change: boolean; years: string } {
+  return {
+    changed: writtenYears.length > 0,
+    cabinet_change: diffs.some((d) => !isEmpty(d) && d.cabinetChange),
+    years: writtenYears.join(' '),
+  };
+}
+
 function describe(holiday: Holiday): string {
   const parts = [holiday.name_th, `\`${holiday.type}\``, holiday.is_day_off ? 'day off' : 'not a day off'];
   if (holiday.cabinet_resolution) {

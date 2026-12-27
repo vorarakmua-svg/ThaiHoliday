@@ -1,8 +1,9 @@
 import * as cheerio from 'cheerio';
-import type { CabinetResolution, SourceRecord, SourceResult } from '../schema.js';
+import { MAX_SUBSTITUTION_GAP_DAYS, type CabinetResolution, type SourceRecord, type SourceResult } from '../schema.js';
 import { fetchText } from '../http.js';
 import {
   ceYear,
+  daysBetween,
   expandBuddhistYear,
   iso,
   isValidIsoDate,
@@ -34,9 +35,12 @@ const THAI_DATE_SOURCE =
  * Text that follows a cabinet holiday but describes something else. The 19 พ.ค. 2569
  * resolution grants one holiday and then lists work-from-home days, which are not days off.
  * Truncating at "และให้" rather than a bare "และ" keeps multi-day grants intact
- * ("คือ 2 มิ.ย. 2568 และ 11 ส.ค .2568").
+ * ("คือ 2 มิ.ย. 2568 และ 11 ส.ค .2568"). Parentheses are deliberately NOT a truncation
+ * boundary: mid-list labels ("(วันตรุษจีน)") and scope qualifiers ("(เฉพาะพื้นที่กรุงเทพฯ)")
+ * must stay visible until scope checks run, and parenthetical text is stripped only when
+ * extracting dates.
  */
-const NOT_A_HOLIDAY = /และให้|เวิร์กฟรอมโฮม|WFH|\(/;
+const NOT_A_HOLIDAY = /และ\s*ให้|เวิร์กฟรอมโฮม|WFH/;
 
 /** MyHora states outright when a year's calendar is computed rather than verified. */
 const PROVISIONAL_MARKER = /บันทึกข้อมูลล่วงหน้า|จะตรวจสอบเรียบร้อยประมาณ/;
@@ -52,6 +56,14 @@ const REGIONAL_GRANT = /ประจำภาค|\[ภาค|ภาคเหน�
 
 /** ธปท. announcements in the same note concern bank holidays, not government ones. */
 const BANK_ONLY_GRANT = /ธปท\.|วันหยุดธนาคาร/;
+
+/**
+ * MyHora sometimes appends a ธปท. (Bank of Thailand) announcement onto the end of a
+ * มติ ครม. line, separated by "/" or ",". Everything from ธปท. onward belongs to banks
+ * rather than government offices and must be split off before verb parsing, or later
+ * verbs ("เพิ่มเป็นกรณีพิเศษ ...") in the BOT section would leak through as government days.
+ */
+const BOT_TAIL = /(?:[/,]\s*)?ธปท\./;
 
 /**
  * A bare day number joined by a comma to the date that follows it, as in
@@ -151,13 +163,17 @@ export function parseCabinetNotes(remarkLines: string[]): {
         text: clause.replace(/\s*,\s*$/, ''),
       };
 
-      const verbs = [...clause.matchAll(/เลื่อน|เพิ่ม|ยกเลิก|ประกาศ/g)];
+      const botStart = clause.search(BOT_TAIL);
+      const cabinetClause = botStart >= 0 ? clause.slice(0, botStart) : clause;
+      const botTail = botStart >= 0 ? clause.slice(botStart).replace(/^[/,\s]+/, '').trim() : null;
+
+      const verbs = [...cabinetClause.matchAll(/เลื่อน|เพิ่ม|ยกเลิก|ประกาศ/g)];
       let found = 0;
 
       for (let i = 0; i < verbs.length; i += 1) {
         const start = verbs[i]!.index;
-        const end = i + 1 < verbs.length ? verbs[i + 1]!.index : clause.length;
-        const segment = clause.slice(start, end);
+        const end = i + 1 < verbs.length ? verbs[i + 1]!.index : cabinetClause.length;
+        const segment = cabinetClause.slice(start, end);
         const verb = verbs[i]![0];
 
         if (verb === 'เลื่อน') {
@@ -196,37 +212,50 @@ export function parseCabinetNotes(remarkLines: string[]): {
         }
 
         if (verb === 'เพิ่ม' || verb === 'ประกาศ') {
-          // Grants are usually introduced by "คือ", but not always: the 23 ก.ย. 2563
-          // resolution reads "เพิ่มเติมเป็นกรณีพิเศษ 19 , 20 พ.ย. 2563" with no such marker.
+          // Truncate follow-on instructions (such as work-from-home days) before checking
+          // scope, so a Bangkok-only WFH tail ("และให้เวิร์กฟรอมโฮม ... (เฉพาะพื้นที่กรุงเทพฯ)")
+          // does not taint a nationwide holiday grant.
+          const relevant = segment.split(NOT_A_HOLIDAY)[0] ?? segment;
+
           // A ประกาศ segment only counts when it actually declares a holiday — the same
           // word also opens postponements ("ประกาศเลื่อน...ออกไปก่อน").
-          const body = segment.split('คือ')[1] ?? segment;
-          if (verb === 'ประกาศ' && !body.includes('วันหยุด')) continue;
+          if (verb === 'ประกาศ' && !relevant.includes('วันหยุด')) continue;
 
-          // Scope is checked after truncation, not before: the 2569 note ends with
-          // "(เฉพาะพื้นที่กรุงเทพฯ)" describing its work-from-home days, while the holiday
-          // it grants is nationwide.
-          const grant = body.split(NOT_A_HOLIDAY)[0] ?? body;
-          if (REGIONAL_GRANT.test(grant)) {
+          // Check regional and bank-only scope on the full grant segment — both before
+          // "คือ" ("เพิ่มวันหยุดราชการประจำภาคเหนือ ... คือ ...") and inside trailing
+          // parenthetical qualifiers ("คือ 28 ก.ย. 69 (เฉพาะพื้นที่กรุงเทพฯ)").
+          if (REGIONAL_GRANT.test(relevant)) {
             warnings.push(
               `Skipped a regional holiday grant (วันหยุดราชการประจำภาค), which is not a ` +
-                `nationwide day off: "${grant.trim()}"`,
+                `nationwide day off: "${relevant.trim()}"`,
             );
             found += 1;
             continue;
           }
-          if (BANK_ONLY_GRANT.test(grant)) {
-            warnings.push(`Skipped a ธปท. bank holiday grant, which is out of scope: "${grant.trim()}"`);
+          if (BANK_ONLY_GRANT.test(relevant)) {
+            warnings.push(`Skipped a ธปท. bank holiday grant, which is out of scope: "${relevant.trim()}"`);
             found += 1;
             continue;
           }
 
-          const dates = extractDates(grant);
+          // Grants are usually introduced by "คือ", but not always: the 23 ก.ย. 2563
+          // resolution reads "เพิ่มเติมเป็นกรณีพิเศษ 19 , 20 พ.ย. 2563" with no such marker.
+          // Strip parenthetical remarks ("(วันตรุษจีน)", "(แทนชดเชยวันพ่อ 7 ธ.ค. 2563)")
+          // only here, so stray dates inside explanations are ignored without discarding
+          // dates that follow them in the same list.
+          const kueIndex = relevant.indexOf('คือ');
+          const datePart = kueIndex >= 0 ? relevant.slice(kueIndex + 'คือ'.length) : relevant;
+          const dates = extractDates(datePart.replace(/\([^)]*(?:\)|$)/g, ' '));
           if (dates.length > 0) {
             actions.push({ kind: 'add', dates, resolution });
             found += 1;
           }
         }
+      }
+
+      if (botTail) {
+        warnings.push(`Skipped a ธปท. bank holiday grant, which is out of scope: "${botTail}"`);
+        found += 1;
       }
 
       if (found === 0) {
@@ -267,19 +296,6 @@ function carriedOverNewYearsEve(
 
   const newYearsEve = iso(yearCe - 1, 12, 31);
   return isWeekend(newYearsEve) ? { date: newYearsEve, name_th: 'วันสิ้นปี' } : null;
-}
-
-/**
- * The furthest a วันหยุดชดเชย has ever sat after the observance it compensates is three days
- * (สงกรานต์ 2568). A week leaves room for a long cluster of holidays without letting a
- * relocated day claim an observance from months earlier.
- */
-const MAX_SUBSTITUTION_GAP_DAYS = 7;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 }
 
 /**

@@ -1,6 +1,6 @@
-import { HolidayYear, MAX_DAYS_OFF, MIN_DAYS_OFF } from './schema.js';
+import { HolidayYear, MAX_DAYS_OFF, MAX_SUBSTITUTION_GAP_DAYS, MIN_DAYS_OFF } from './schema.js';
 import { lunarDates, type LunarHoliday } from './rules/lunar.js';
-import { beYear, currentYearCe, dayOfWeek, isValidIsoDate, isWeekend, toBuddhistIso } from './rules/dates.js';
+import { beYear, currentYearCe, dayOfWeek, daysBetween, isValidIsoDate, isWeekend, toBuddhistIso } from './rules/dates.js';
 
 /**
  * Checks run on every pull request, above and beyond the schema.
@@ -9,7 +9,7 @@ import { beYear, currentYearCe, dayOfWeek, isValidIsoDate, isWeekend, toBuddhist
  * outside its own year, a special cabinet day with no resolution behind it, or a count so
  * far off that the scrape must have half-failed.
  */
-export function validateYear(year: HolidayYear): string[] {
+export function validateYear(year: HolidayYear, now: Date = new Date()): string[] {
   const errors: string[] = [];
   const seen = new Set<string>();
 
@@ -50,11 +50,17 @@ export function validateYear(year: HolidayYear): string[] {
       holiday.type === 'special_cabinet' &&
       holiday.status === 'confirmed' &&
       !holiday.cabinet_resolution &&
-      year.year > currentYearCe()
+      year.year > currentYearCe(now)
     ) {
       errors.push(
         `${holiday.date} is a confirmed special cabinet holiday in a future year but cites ` +
           `no มติ ครม. Confirming one without a resolution defeats the point of the field.`,
+      );
+    }
+
+    if (holiday.cabinet_resolution?.date && !isValidIsoDate(holiday.cabinet_resolution.date)) {
+      errors.push(
+        `${holiday.date}: cabinet_resolution.date ${holiday.cabinet_resolution.date} is not a real calendar date.`,
       );
     }
 
@@ -67,11 +73,27 @@ export function validateYear(year: HolidayYear): string[] {
               `nor a มติ ครม. that relocated it.`,
           );
         }
+      } else if (!isValidIsoDate(holiday.substitutes_for.date)) {
+        errors.push(
+          `${holiday.date}: substitutes_for.date ${holiday.substitutes_for.date} is not a real calendar date.`,
+        );
       } else if (!isWeekend(holiday.substitutes_for.date)) {
         errors.push(
           `${holiday.date} compensates ${holiday.substitutes_for.date}, which is not a weekend.`,
         );
+      } else {
+        const gap = daysBetween(holiday.substitutes_for.date, holiday.date);
+        if (gap <= 0 || gap > MAX_SUBSTITUTION_GAP_DAYS) {
+          errors.push(
+            `${holiday.date} compensates ${holiday.substitutes_for.date}, which is ${gap} days away ` +
+              `(expected 1-${MAX_SUBSTITUTION_GAP_DAYS} days earlier).`,
+          );
+        }
       }
+    } else if (holiday.substitutes_for && !isValidIsoDate(holiday.substitutes_for.date)) {
+      errors.push(
+        `${holiday.date}: substitutes_for.date ${holiday.substitutes_for.date} is not a real calendar date.`,
+      );
     }
 
     // The Buddhist holidays are fixed points of the lunar calendar. A date that disagrees

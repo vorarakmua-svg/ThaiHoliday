@@ -10,6 +10,7 @@
   "scripts": {
     "build": "tsx src/cli.ts build",
     "refresh": "tsx src/cli.ts refresh",
+    "sync": "tsx src/cli.ts sync",
     "verify": "tsx src/cli.ts verify",
     "validate": "tsx src/cli.ts validate",
     "test": "vitest run",

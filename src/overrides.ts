@@ -76,6 +76,12 @@ export function checkOverride(yearBe: number, file: OverrideFile): string[] {
     if (!isValidIsoDate(date)) errors.push(`${date} is not a real calendar date.`);
     else if (!date.startsWith(`${yearCe}-`)) errors.push(`${date} is outside พ.ศ. ${yearBe} (${yearCe}).`);
   }
+  for (const entry of file.add ?? []) {
+    const resDate = entry.cabinet_resolution?.date;
+    if (resDate && !isValidIsoDate(resDate)) {
+      errors.push(`cabinet_resolution.date ${resDate} on ${entry.date} is not a real calendar date.`);
+    }
+  }
   const added = (file.add ?? []).map((entry) => entry.date);
   for (const date of new Set(added.filter((date, i) => added.indexOf(date) !== i))) {
     errors.push(`${date} is added more than once.`);

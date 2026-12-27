@@ -11,6 +11,13 @@ on:
       - 'package-lock.json'
       - '.github/workflows/publish.yml'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Branch or SHA to publish (passed by sync.yml after auto-merge so checkout gets the new commit on main).'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -30,6 +37,8 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

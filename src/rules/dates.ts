@@ -107,6 +107,13 @@ export function addDays(isoDate: string, days: number): string {
   return iso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Signed whole-day difference `to - from` between two ISO dates, in UTC. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
 export function isValidIsoDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);

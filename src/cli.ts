@@ -3,14 +3,15 @@ import { join } from 'node:path';
 import { beYear, ceYear, currentYearCe } from './rules/dates.js';
 import { collectYear } from './collect.js';
 import { buildSite, DATA_DIR, dataPath, listYears, readYear, writeYear } from './build.js';
-import { diffYear, isEmpty, renderPullRequestBody, type YearDiff } from './diff.js';
+import { diffYear, isEmpty, renderPullRequestBody, summarizeRefreshOutput, type YearDiff } from './diff.js';
 import { validateParsed } from './validate.js';
 import { loadOverride } from './overrides.js';
-import { parseYearList } from './args.js';
+import { parseVerifyYear, parseYearList } from './args.js';
 import { compareYear, renderWatchReport, type WatchFinding } from './watch.js';
-import { fetchBotHtml } from './sources/bot-html.js';
+import { fetchBotHtml, fetchBotYear, type BotFetchResult } from './sources/bot-html.js';
 import { fetchGoogleIcs } from './sources/google-ics.js';
 import { loadPythonHolidays } from './sources/python-holidays.js';
+import { renderSyncPullRequestBody, syncYear } from './sync.js';
 import type { HolidayYear, SourceResult } from './schema.js';
 
 function currentYearBe(): number {
@@ -93,18 +94,13 @@ async function refresh(args: string[]): Promise<number> {
     for (const collected of pendingWrites) writeYear(collected);
   }
 
-  const changed = diffs.filter((d) => !isEmpty(d));
   const body = renderPullRequestBody(diffs, warnings);
 
   const bodyFile = option(args, 'body-file');
   if (bodyFile) writeFileSync(bodyFile, `${body}\n`, 'utf8');
   else console.log(body);
 
-  writeGithubOutput({
-    changed: changed.length > 0,
-    cabinet_change: changed.some((d) => d.cabinetChange),
-    years: changed.map((d) => d.yearBe).join(' '),
-  });
+  writeGithubOutput(summarizeRefreshOutput(diffs, pendingWrites.map((y) => y.year_be)));
 
   return 0;
 }
@@ -189,9 +185,165 @@ async function watch(args: string[]): Promise<number> {
   return 0;
 }
 
+/**
+ * CI-safe autonomous sync using only sources reachable from GitHub hosted runners
+ * (computed rules, BOT per-year JSON, python-holidays, Google ICS, and YAML overrides).
+ *
+ * Automatically freezes ended years, seeds next year as provisional if missing, fills
+ * วันพืชมงคล, and surfaces or adds nationwide special cabinet holidays without touching
+ * MyHora or losing existing MyHora data.
+ */
+async function sync(args: string[]): Promise<number> {
+  const dryRun = flag(args, 'dry-run');
+  const noFreeze = flag(args, 'no-freeze');
+  const yearsOpt = option(args, 'years');
+  const thisYear = currentYearBe();
+  const years = parseYearList(yearsOpt, [thisYear, thisYear + 1]);
+
+  const pendingWrites: HolidayYear[] = [];
+  const frozenYears: number[] = [];
+  const seededYears: number[] = [];
+  const diffs: YearDiff[] = [];
+  const warnings = new Map<number, string[]>();
+  const notes = new Map<number, string[]>();
+  const blind: string[] = [];
+  let safeAutoMerge = true;
+
+  // On standard runs, automatically freeze ended years before the current Buddhist year.
+  if (!noFreeze && yearsOpt === undefined) {
+    for (const yearBe of listYears()) {
+      if (yearBe >= thisYear) continue;
+      const existing = readYear(yearBe);
+      if (!existing || existing.frozen) continue;
+      const frozen = { ...existing, frozen: true };
+      const { errors } = validateParsed(frozen);
+      if (errors.length > 0) {
+        for (const error of errors) console.error(`  invalid ${yearBe}: ${error}`);
+        throw new Error(`พ.ศ. ${yearBe} failed validation while freezing; nothing was written.`);
+      }
+      pendingWrites.push(frozen);
+      frozenYears.push(yearBe);
+      console.error(`Auto-freezing ended year พ.ศ. ${yearBe}.`);
+    }
+  }
+
+  for (const yearBe of years) {
+    const existing = readYear(yearBe);
+    if (existing?.frozen) {
+      console.error(`พ.ศ. ${yearBe} is frozen; skipping.`);
+      continue;
+    }
+
+    console.error(`Syncing พ.ศ. ${yearBe} from CI-reachable sources ...`);
+
+    let bot: BotFetchResult | null = null;
+    try {
+      bot = await fetchBotYear(yearBe);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      blind.push(`bot-html unavailable for ${yearBe}`);
+      console.error(`  bot-html unavailable: ${detail}`);
+    }
+
+    let pythonHolidays: SourceResult | null = null;
+    try {
+      pythonHolidays = await loadPythonHolidays(yearBe);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      blind.push(`python-holidays unavailable for ${yearBe}`);
+      console.error(`  python-holidays unavailable: ${detail}`);
+    }
+
+    let googleIcs: SourceResult | null = null;
+    try {
+      googleIcs = await fetchGoogleIcs(yearBe);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      blind.push(`google-ics unavailable for ${yearBe}`);
+      console.error(`  google-ics unavailable: ${detail}`);
+    }
+
+    if (!bot && !pythonHolidays && !googleIcs) {
+      throw new Error(`All CI sources failed for พ.ศ. ${yearBe}; aborting sync.`);
+    }
+
+    const outcome = syncYear({
+      yearBe,
+      existing,
+      sources: { bot, pythonHolidays, googleIcs },
+      override: loadOverride(yearBe),
+      currentYearCe: ceYear(thisYear),
+      now: new Date().toISOString(),
+    });
+
+    const comparable = {
+      ...outcome.year,
+      generated_at: existing?.generated_at ?? outcome.year.generated_at,
+    };
+    const diff = diffYear(existing, comparable);
+    diffs.push(diff);
+    warnings.set(yearBe, outcome.year.warnings);
+    if (outcome.notes.length > 0) notes.set(yearBe, outcome.notes);
+
+    if (isEmpty(diff) && !outcome.seeded) {
+      console.error(`  no changes for ${yearBe}`);
+      continue;
+    }
+
+    const { errors } = validateParsed(outcome.year);
+    if (errors.length > 0) {
+      for (const error of errors) console.error(`  invalid: ${error}`);
+      throw new Error(`พ.ศ. ${yearBe} failed validation after sync; nothing was written.`);
+    }
+
+    if (outcome.seeded) seededYears.push(yearBe);
+    if (!outcome.safeAutoMerge) safeAutoMerge = false;
+    pendingWrites.push(outcome.year);
+    console.error(
+      outcome.seeded
+        ? `  seeded provisional calendar for ${yearBe} (${outcome.year.holidays.length} entries)`
+        : `  ${diff.added.length} added, ${diff.removed.length} removed, ${diff.changed.length} changed`,
+    );
+  }
+
+  if (blind.length > 0) safeAutoMerge = false;
+
+  if (!dryRun) {
+    for (const year of pendingWrites) writeYear(year);
+  }
+
+  const writtenYears = [...new Set(pendingWrites.map((y) => y.year_be))].sort((a, b) => a - b);
+  const changed = writtenYears.length > 0;
+  const cabinetChange = diffs.some((d) => !isEmpty(d) && d.cabinetChange);
+  const canAutoMerge = changed && safeAutoMerge;
+
+  const body = renderSyncPullRequestBody({
+    diffs,
+    warnings,
+    frozenYears,
+    seededYears,
+    notes,
+    safeAutoMerge: canAutoMerge,
+  });
+
+  const bodyFile = option(args, 'body-file');
+  if (bodyFile) writeFileSync(bodyFile, `${body}\n`, 'utf8');
+  else console.log(body);
+
+  writeGithubOutput({
+    changed,
+    cabinet_change: cabinetChange,
+    safe_auto_merge: canAutoMerge,
+    years: writtenYears.join(' '),
+    frozen_years: frozenYears.join(' '),
+  });
+
+  return 0;
+}
+
 /** Collect one year live and print it without writing anything. */
 async function verify(args: string[]): Promise<number> {
-  const yearBe = Number(args.find((a) => /^\d{4}$/.test(a)) ?? currentYearBe());
+  const yearBe = parseVerifyYear(args, currentYearBe());
   const year = await collectYear(yearBe);
   const errors = validateParsed(year).errors;
 
@@ -293,7 +445,17 @@ function build(): number {
  * frozen year is never re-collected, and CI fails if its file changes.
  */
 function freeze(args: string[]): number {
-  const years = parseYearList(option(args, 'years'), args.filter((a) => /^\d{4}$/.test(a)).map(Number));
+  const yearsOpt = option(args, 'years');
+  const positional = args.filter((a) => !a.startsWith('--years='));
+  if (yearsOpt !== undefined && positional.length > 0) {
+    throw new Error(`Unexpected arguments alongside --years: "${positional.join(' ')}".`);
+  }
+  const years =
+    yearsOpt !== undefined
+      ? parseYearList(yearsOpt, [])
+      : positional.length > 0
+        ? parseYearList(positional.join(','), [])
+        : [];
   if (years.length === 0) {
     console.error('Nothing to freeze. Pass years, e.g. freeze --years=2560-2568');
     return 1;
@@ -322,7 +484,10 @@ function freeze(args: string[]): number {
 const USAGE = `Thai holiday collector
 
   refresh [--dry-run] [--force] [--years=2569,2570] [--body-file=PATH]
-        Re-collect changeable years, write data/, and print a pull request body.
+        Re-collect changeable years from MyHora, write data/, and print a pull request body.
+  sync [--dry-run] [--no-freeze] [--years=2569,2570] [--body-file=PATH]
+        CI-safe sync from BOT JSON, python-holidays, Google ICS and rules; freezes ended years
+        and seeds provisional future years.
   verify [YEAR_BE]
         Collect one year live and print it. Writes nothing.
   watch [--years=...] [--body-file=PATH]
@@ -340,6 +505,8 @@ async function main(): Promise<number> {
   switch (command) {
     case 'refresh':
       return refresh(args);
+    case 'sync':
+      return sync(args);
     case 'verify':
       return verify(args);
     case 'watch':

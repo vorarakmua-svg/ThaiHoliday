@@ -1,5 +1,6 @@
 import {
   MAX_DAYS_OFF,
+  MAX_SUBSTITUTION_GAP_DAYS,
   MIN_DAYS_OFF,
   type Holiday,
   type HolidayStatus,
@@ -9,7 +10,7 @@ import {
   type SourceResult,
 } from './schema.js';
 import type { OverrideFile } from './overrides.js';
-import { ceYear, dayOfWeek, isWeekend, toBuddhistIso } from './rules/dates.js';
+import { ceYear, dayOfWeek, daysBetween, isValidIsoDate, isWeekend, toBuddhistIso } from './rules/dates.js';
 import { resolveName } from './rules/names.js';
 
 /**
@@ -226,7 +227,9 @@ function holidayStatus(
   yearIsProvisional: boolean,
 ): HolidayStatus {
   if (!yearIsProvisional) return 'confirmed';
-  const isFixedStatutory = candidate.confirmed_by.includes('rules');
+  // Only fixed statutory public holidays are certain before ครม. ratifies the year;
+  // computed substitutions can still be relocated or adjusted by cabinet resolution.
+  const isFixedStatutory = candidate.confirmed_by.includes('rules') && candidate.type === 'public';
   return isFixedStatutory ? 'confirmed' : 'provisional';
 }
 
@@ -298,16 +301,28 @@ function crossCheck(holidays: Holiday[]): string[] {
         if (!holiday.cabinet_resolution) {
           warnings.push(`Substitution on ${holiday.date} does not say what it compensates.`);
         }
+      } else if (!isValidIsoDate(target.date)) {
+        warnings.push(
+          `Substitution on ${holiday.date} claims to compensate ${target.date}, which is not a real date.`,
+        );
       } else if (!isWeekend(target.date)) {
         warnings.push(
           `Substitution on ${holiday.date} claims to compensate ${target.date}, which is a ` +
             `weekday. Substitutions only apply to weekend holidays.`,
         );
-      } else if (!byDate.has(target.date) && target.date.startsWith(`${holiday.date.slice(0, 4)}-`)) {
-        // A target in the previous year is expected for New Year substitutions.
-        warnings.push(
-          `Substitution on ${holiday.date} compensates ${target.date}, which is not in the year.`,
-        );
+      } else {
+        const gap = daysBetween(target.date, holiday.date);
+        if (gap <= 0 || gap > MAX_SUBSTITUTION_GAP_DAYS) {
+          warnings.push(
+            `Substitution on ${holiday.date} claims to compensate ${target.date}, which is ${gap} days away ` +
+              `(expected 1-${MAX_SUBSTITUTION_GAP_DAYS} days earlier).`,
+          );
+        } else if (!byDate.has(target.date) && target.date.startsWith(`${holiday.date.slice(0, 4)}-`)) {
+          // A target in the previous year is expected for New Year substitutions.
+          warnings.push(
+            `Substitution on ${holiday.date} compensates ${target.date}, which is not in the year.`,
+          );
+        }
       }
     }
 

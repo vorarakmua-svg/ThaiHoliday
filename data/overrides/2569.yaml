@@ -1,0 +1,8 @@
+add:
+  - date: 2026-12-16
+    name_th: วันหยุดพิเศษ (ครม.)
+    type: special_cabinet
+    cabinet_resolution:
+      date: 2026-11-10
+      text: มติ ครม. 10 พ.ย. 2569 กำหนดให้วันพุธที่ 16 ธันวาคม 2569 เป็นวันหยุดราชการกรณีพิเศษ เนื่องในพระราชพิธีถวายพระเพลิงพระบรมศพ สมเด็จพระนางเจ้าสิริกิติ์ พระบรมราชินีนาถ พระบรมราชชนนีพันปีหลวง
+    note: MyHora lists 2026-12-16 in its calendar table without citing the cabinet resolution in the remarks block.

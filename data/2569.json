@@ -464,8 +464,12 @@
       "status": "confirmed",
       "is_day_off": true,
       "substitutes_for": null,
-      "cabinet_resolution": null,
+      "cabinet_resolution": {
+        "date": "2026-11-10",
+        "text": "มติ ครม. 10 พ.ย. 2569 กำหนดให้วันพุธที่ 16 ธันวาคม 2569 เป็นวันหยุดราชการกรณีพิเศษ เนื่องในพระราชพิธีถวายพระเพลิงพระบรมศพ สมเด็จพระนางเจ้าสิริกิติ์ พระบรมราชินีนาถ พระบรมราชชนนีพันปีหลวง"
+      },
       "confirmed_by": [
+        "override",
         "myhora-html",
         "myhora-ics",
         "google-ics"
@@ -492,8 +496,7 @@
     }
   ],
   "warnings": [
-    "Could not extract any holiday change from cabinet note: \"มติ ครม. 27 พ.ค. 2569 เพิ่มวันหยุดราชการปี 2569 เป็นกรณีพิเศษ เนื่องจากสถานการณ์น้ำท่วม 2 วัน คือ 28-29 ก.ย. 69 (เฉพาะพื้นที่กรุงเทพฯ นนทบุรี ปทุมธานี และ สมุทรปราการ)\"",
-    "Cabinet note grants 2026-10-16 but MyHora's calendar table has no row for it — verify before merging.",
-    "2026-12-16 (วันหยุดพิเศษ (ครม.)) is a cabinet holiday with no มติ ครม. cited. The day itself is attested; only the citation is missing."
+    "Skipped a regional holiday grant (วันหยุดราชการประจำภาค), which is not a nationwide day off: \"เพิ่มวันหยุดราชการปี 2569 เป็นกรณีพิเศษ เนื่องจากสถานการณ์น้ำท่วม 2 วัน คือ 28-29 ก.ย. 69 (เฉพาะพื้นที่กรุงเทพฯ นนทบุรี ปทุมธานี และ สมุทรปราการ)\"",
+    "Cabinet note grants 2026-10-16 but MyHora's calendar table has no row for it — verify before merging."
   ]
 }

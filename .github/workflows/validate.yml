@@ -58,22 +58,34 @@ jobs:
             range="$base..HEAD"
           fi
           mapfile -t changed < <(git diff --name-only "$range" -- 'data/*.json')
+          # Intentional historical corrections may opt in per year by adding a trailer
+          # `Allow-Frozen-Edit: 2564` (comma- or space-separated years) to a commit message.
+          # Uses two-dot `$base..HEAD` so only commits introduced by this change count.
+          allowed=$(git log --format=%B "$base..HEAD" \
+            | sed -nE 's/^[[:space:]]*Allow-Frozen-Edit:[[:space:]]*(.+)$/\1/ip' \
+            | tr ', \r' '\n' \
+            | grep -E '^[0-9]{4}$' || true)
 
           failed=0
           for file in "${changed[@]:-}"; do
             [ -n "$file" ] || continue
+            year=$(basename "$file" .json)
             # A year is protected if it was frozen before this change. Freezing a year in
             # this very change is allowed; un-freezing or editing an already-frozen one is not.
             if git show "$base:$file" 2>/dev/null \
               | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit(JSON.parse(s).frozen===true?0:1))'
             then
+              if grep -qxF "$year" <<< "$allowed"; then
+                echo "Allowing deliberate edit to frozen year $year (Allow-Frozen-Edit)."
+                continue
+              fi
               echo "::error file=$file::$file is a frozen year and must not change."
               failed=1
             fi
           done
 
           if [ "$failed" -ne 0 ]; then
-            echo "Frozen years record settled history. Reopen one deliberately if ครม. really did revise it."
+            echo "Frozen years record settled history. Reopen one deliberately with 'Allow-Frozen-Edit: <yearBe>' in the commit message."
             exit 1
           fi
           echo "No frozen years were modified."

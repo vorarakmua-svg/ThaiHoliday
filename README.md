@@ -143,7 +143,7 @@ and reported.
 
 ```bash
 npm install
-npm test                          # 117 tests, all offline against vendored fixtures
+npm test                          # 148 tests, all offline against vendored fixtures
 npm run typecheck
 ```
 
@@ -160,7 +160,8 @@ changes.
 
 | Command | Purpose |
 | --- | --- |
-| `refresh [--dry-run] [--force] [--years=…]` | Re-collect changeable years and render a PR body |
+| `refresh [--dry-run] [--force] [--years=…]` | Re-collect changeable years from MyHora and render a PR body |
+| `sync [--dry-run] [--no-freeze] [--years=…]` | Autonomous CI sync from BOT JSON, python-holidays, Google ICS and rules |
 | `watch [--years=…]` | Compare CI-reachable sources against committed data. Reports only |
 | `verify [YEAR_BE]` | Collect one year live, print it, write nothing |
 | `validate` | Check every file in `data/` and `data/overrides/` against the schema and sanity rules |
@@ -184,23 +185,24 @@ returning `200` from an ordinary connection. Measured from a runner on 2026-08-2
 
 This project does not try to defeat that challenge. The work is split instead:
 
-- **[`watch.yml`](.github/workflows/watch.yml) runs daily in CI** using BOT, Google and
-  [python-holidays](https://github.com/vacanza/holidays), all free and reachable from GitHub's
-  hosted runners. BOT usually follows ครม. for one-off grants, so a fresh มติ ครม. tends to
-  surface within a day — as a lead to check, since a BOT grant may be for banks only.
-  python-holidays is an independently maintained library, installed from PyPI with pinned
-  hashes; only its weekday days off are compared, since those are the claims about whether
-  offices close. Run the workflow by hand with `years: 2560-2570` to audit history. When
-  it sees a day this repo lacks, it opens an issue labelled `holiday-watch` — and
-  `cabinet-change` when BOT is the one reporting it. An unchanged discrepancy is reported
-  once, not every morning. Next year is watched against BOT even before it has been
-  collected. If any source cannot be read or returns nothing, the run fails rather than
-  passing quietly, so a blind watchdog is visible. It never edits data.
+- **[`sync.yml`](.github/workflows/sync.yml) runs automatically in CI** (08:00 ICT daily,
+  plus 15:00 ICT Tue/Wed) using only free, CI-reachable sources: computed statutory + lunar +
+  standard substitution rules, BOT's per-year JSON calendar, [python-holidays](https://github.com/vacanza/holidays)
+  (kept fresh via [`dependabot.yml`](.github/dependabot.yml)), Google Calendar, and local
+  overrides. It automatically freezes ended years each January, seeds next year as
+  `provisional` so consumers never hit a 404 across year-end, fills วันพืชมงคล once
+  published, and adds nationwide special cabinet holidays. Deterministic changes and
+  multi-source-corroborated grants auto-merge and invoke [`publish.yml`](.github/workflows/publish.yml)
+  to deploy GitHub Pages immediately; single-source BOT leads stay open as a pull request
+  for human review.
+- **[`watch.yml`](.github/workflows/watch.yml) runs 30 minutes later** as a read-only
+  watchdog using BOT JSON, Google and python-holidays, opening an issue labelled
+  `holiday-watch` (and `cabinet-change` for BOT) if anything remains out of sync or if any
+  source goes dark.
 - **`npm run refresh` runs where MyHora is reachable** — your machine, or a self-hosted
-  runner. If MyHora answers with a page that has no calendar rows, refresh fails instead of
-  writing a year rebuilt from the statutory rules alone, and it never writes a year that
-  fails `validate`. That is the only place วันพืชมงคล and the มติ ครม. notes can be
-  re-read. Review the diff, then push it as a pull request.
+  runner — whenever you want the verbatim มติ ครม. resolution text from MyHora. If MyHora
+  answers with a page that has no calendar rows, refresh fails instead of writing a year
+  rebuilt from the statutory rules alone, and it never writes a year that fails `validate`.
 
 [`refresh.yml`](.github/workflows/refresh.yml) is therefore manual-only. Point its `runner`
 input at a self-hosted label and it works end-to-end unchanged.
@@ -234,7 +236,9 @@ add:
 Years before the current one are marked `"frozen": true`. The refresh bot skips them and CI
 fails if one changes — in a pull request or a direct push — so settled history cannot be
 quietly rewritten by a source that altered its markup. Run `freeze` each January for the
-year just ended; `validate` warns about any ended year that is still unfrozen.
+year just ended; `validate` warns about any ended year that is still unfrozen. When a
+historical year genuinely needs a deliberate fix, include `Allow-Frozen-Edit: <yearBe>` in
+the commit message.
 
 ## Known limitations
 

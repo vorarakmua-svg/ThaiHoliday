@@ -12,10 +12,10 @@ name: Watch for cabinet changes
 
 on:
   schedule:
-    # 08:00 ICT daily.
-    - cron: '0 1 * * *'
-    # 15:00 ICT Tuesday and Wednesday — ครม. meets on Tuesdays.
-    - cron: '0 8 * * 2,3'
+    # 08:30 ICT daily (30 minutes after sync.yml so resolved items auto-close cleanly).
+    - cron: '30 1 * * *'
+    # 15:30 ICT Tuesday and Wednesday — ครม. meets on Tuesdays.
+    - cron: '30 8 * * 2,3'
   workflow_dispatch:
     inputs:
       years:
