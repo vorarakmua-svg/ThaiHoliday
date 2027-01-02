@@ -2,7 +2,7 @@
   "year": 2026,
   "year_be": 2569,
   "status": "confirmed",
-  "frozen": false,
+  "frozen": true,
   "generated_at": "2026-12-06T13:06:49.568Z",
   "source_urls": [
     "https://myhora.com/calendar/holiday-2569.aspx",
